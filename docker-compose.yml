@@ -1,0 +1,43 @@
+# Aurum NOX. With the log anomaly detector:   docker compose --profile detector up -d
+#            Without it:                      docker compose up -d
+# COMPOSE_PROFILES=detector in a file named .env beside this one makes it permanent.
+services:
+  aunox:
+    image: aunox:0.8.7
+    build: .
+    container_name: aunox
+    restart: unless-stopped
+    ports:
+      - "8090:8090/tcp"     # web UI and API
+      - "12201:12201/udp"   # logs from Graylog (logins, DHCP; all of them go on to the detector)
+      - "12202:12202/udp"   # flows from Graylog (NetFlow)
+    environment:
+      AUNOX_DETECTOR: "detector:12210"   # used only while that container runs
+    volumes:
+      - aunox-data:/data    # aunox.yaml and aunox.db: copy this volume to move aunox
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # optional; talks only to aunox, no port is open to the network
+  detector:
+    image: aunox-anomaly:0.8.7
+    build: ./detector
+    container_name: aunox-detector
+    profiles: [detector]
+    restart: unless-stopped
+    environment:
+      AUNOX_HOST: aunox
+      AUNOX_PORT: "12203"
+    env_file: ./detector.env
+    volumes:
+      - detector-data:/data # everything learned from the logs
+    mem_limit: 1g
+    cpus: "1.5"
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  aunox-data:
+  detector-data:

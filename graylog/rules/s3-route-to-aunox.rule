@@ -1,0 +1,10 @@
+rule "aunox: route to aunox events"
+when
+  !has_field("nf_src_address") &&
+  !has_field("anomaly_detector") &&
+  !has_field("aunox_rule") &&
+  to_string($message.log_source) != "aunox"
+then
+  set_field("aunox_from", to_string($message.gl2_remote_ip));
+  route_to_stream(name: "aunox events", remove_from_default: false);
+end

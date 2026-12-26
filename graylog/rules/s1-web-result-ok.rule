@@ -1,0 +1,9 @@
+rule "aunox: web login ok"
+when
+  has_field("graph_kind") && to_string($message.graph_kind) == "web" &&
+  ( (to_string($message.graph_target_name) == "open-webui" && to_string($message.graph_http_status) == "200") ||
+    (to_string($message.graph_target_name) == "zabbix" && to_string($message.graph_http_status) == "302") ||
+    (to_string($message.graph_target_name) == "nextcloud" && to_string($message.graph_nc_result) == "successful") )
+then
+  set_field("graph_ok", true);
+end

@@ -1,0 +1,12 @@
+rule "aunox: zabbix web login"
+when
+  to_string($message.application_name) == "zabbix-web" &&
+  contains(to_string($message.message), "\"POST /zabbix/index.php")
+then
+  let m = regex("^(\\S+) \\S+ \\S+ \\[[^\\]]+\\] \"POST /zabbix/index.php[^\"]*\" (\\d{3})", to_string($message.message), ["src", "status"]);
+  set_field("graph_kind", "web");
+  set_field("graph_method", "web");
+  set_field("graph_target_name", "zabbix");
+  set_field("graph_src", to_string(m["src"]));
+  set_field("graph_http_status", to_string(m["status"]));
+end

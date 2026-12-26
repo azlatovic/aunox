@@ -1,0 +1,64 @@
+# Aurum NOX settings: /data/aunox.yaml inside the container.
+# Everything here can be left out; the values shown are the defaults.
+# The web UI writes site, networks, hosts and senders for you.
+
+site:
+  name: ""                 # shown in the page title
+  admin_password: ""       # PBKDF2 hash set by the setup page; empty = setup page opens
+
+ui:
+  lang: en                 # translations live in ui/i18n/<lang>.json
+  max_internet_nodes: 30   # busiest Internet addresses shown one by one, the rest folded
+  new_host_minutes: 20     # yellow blinking ring for hosts first seen this recently
+
+ports:
+  http: 8090
+  events: 12201            # GELF UDP from the events content pack
+  flows: 12202             # GELF UDP from the flows content pack
+
+flows:
+  engine: auto             # auto: built-in Vector if present, else Python
+  batch_seconds: 10
+  ignore_ports: [53, 67, 68, 123, 137, 138, 161, 162, 1900, 5353, 5678, 10001]
+  ignore_hosts: []         # e.g. the monitoring server
+
+senders: []                # Graylog addresses allowed to send; empty = anyone
+
+networks:                  # internal networks and their names (groups in the graph)
+  - {cidr: 10.0.1.0/24, name: servers}
+  - {cidr: 10.0.2.0/24, name: office}
+
+hosts:                     # fixed names, override DHCP and log names
+  10.0.1.1: router
+
+roles:                     # set by right-click in the graph
+  10.0.1.1: router         # router / NAT gateway: outgoing traffic raises no scan alarms
+  10.0.1.30: monitoring    # Zabbix, Graylog: edges hidden by default, no scan alarms
+
+detection:
+  failed_logins: {count: 3, window_s: 120}
+  password_spraying: {users: 3, window_s: 120}
+  vertical_scan: {ports: 15, window_s: 60}
+  horizontal_scan: {hosts: 10, window_s: 60}
+  probe_max_bytes_per_flow: 300
+  alarm_quiet_minutes: 10
+  ignore_sources: []       # your own scanners, monitoring
+  outbound_internet_scans: false   # internal host -> many Internet addresses is browsing, not a scan
+  max_targets_stored: 200
+
+rdns:                      # reverse DNS names for addresses on the graph
+  enabled: true
+  per_second: 2            # at most this many lookups per second
+  attackers: false         # a lookup can be seen by the attacker's DNS server
+  internal: false          # also name internal hosts that have no DHCP or log name
+  min_ttl: 3600            # the record's TTL is used, kept between these bounds
+  max_ttl: 86400
+  retry: 1800              # DNS did not answer: try again after this, doubling up to 6 h
+  server: ""               # empty: the container's resolver
+
+archives:                  # RRD-style: fixed span, older rows are removed
+  a: {step_s: 60, slots: 60}     # 1 h by minute
+  b: {step_s: 300, slots: 96}    # 8 h by 5 minutes
+  c: {step_s: 900, slots: 96}    # 24 h by 15 minutes
+  status_hours: 24
+  fold_bytes: 200000

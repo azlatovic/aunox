@@ -1,0 +1,62 @@
+# Changelog
+
+## 0.8.7 - 2026-12-26
+- Installation with one command straight from GitHub (`install.sh`).
+- `--with-graylog` also installs a new Graylog Open on the same machine and connects it: inputs for syslog, NetFlow and Beats, content packs, started streams, alarms, and a limit on the disk space for logs.
+- The installer waits for a system that is still updating itself, and uses the packages of the distribution where Docker has none yet.
+- Open WebUI logins are recognised by their address, whatever the log name is (events pack revision 4).
+
+## 0.8.6 - 2026-12-25
+- Alarms to Graylog over GELF HTTP: an alarm counts as delivered only when Graylog answers 202. Until then it waits in the database and is tried again for a day, also after a restart. Webhooks use the same outbox.
+- The input for it comes as a content pack made by aunox, with a key of its own ("New key" replaces it).
+- A status message every 5 minutes, so that Graylog can tell when aunox has stopped or gets no data.
+- Alarms carry `log_source`, `tenant`, `tenant_id`, `user`, `src_ip`, `event_time` and `aunox_alarm_id`.
+- What aunox sends to Graylog never comes back as a log (events pack revision 3).
+
+## 0.8.5 - 2026-12-25
+- The outline of a site no longer disappears when a network next to it grows; neighbours move aside just enough.
+- A router belongs to the site whose networks it is the gateway of, also when it reports from a tunnel address.
+
+## 0.8.4 - 2026-12-25
+- Sign-ins to Microsoft 365 have a colour of their own, and their lines are thicker the more sign-ins come from an address, known or not.
+- An address that several people sign in from shows how many, and is always drawn, also when it is not among the ten busiest.
+
+## 0.8.3 - 2026-12-25
+- A Microsoft 365 tenant has a page of its own: sign-ins over time, addresses, users and when the collector last reported, instead of traffic it does not have.
+
+## 0.8.2 - 2026-12-24
+- A circle for every Microsoft 365 tenant in the Internet cloud, with lines from the addresses that sign in most. Learned offices are shown by the name of the company.
+- Objects → Tenants: learned sign-in addresses with "Not ours", and counters of what arrived.
+- Repeated messages are recognised for 15 days, also after a restart.
+
+## 0.8.1 - 2026-12-24
+- Microsoft 365: an office is learned even if people there mistype their password, and an attacker who guesses several passwords does not become an "office".
+
+## 0.8.0 - 2026-12-24
+- Microsoft 365 sign-ins delivered by cloudlogs2gelf: failed logins, password spraying (also slow), one account from many addresses, a guessed password. Rules work on the time of the event and allow for late and repeated messages.
+- Objects → Tenants: which site a Microsoft 365 tenant belongs to.
+- Microsoft 365 messages no longer go to the log anomaly detector.
+
+## 0.7.2 - 2026-12-24
+- The extra connections of FTP and NFS between two machines with an established session are no longer taken for a port scan.
+- The server side of NFS traffic is recognised correctly.
+
+## 0.7.1 - 2026-12-23
+- "Through routers" keeps each site together with its routers; a router's site can be changed by right-click.
+
+## 0.7.0 - 2026-12-23
+- Windows logins through Winlogbeat (4625, 4771, 4624) and the snap version of Nextcloud.
+- New rule: one account tried from many addresses, counted per site.
+- Sites: networks of one company or location are outlined together.
+- Fixed: log messages with list fields were dropped before they reached the detector.
+
+## 0.6.x - 2026-12-23
+- The log anomaly detector runs beside aunox in the same Compose file, without a token or an open port.
+- Install scripts for Debian and Ubuntu and for Proxmox VE.
+
+## 0.5.0 - 2026-12-23
+- MITRE ATT&CK labels, Objects page, alarms to Graylog or a webhook.
+
+## Earlier
+- 0.3: learned normal traffic, "Through routers", hypervisors, named services, find box, alarm levels.
+- 0.2: first version: graph, host pages, archives, content packs, login and scan rules.
