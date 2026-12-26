@@ -2,7 +2,7 @@
 
 ## 0.8.7 - 2026-12-26
 - Installation with one command straight from GitHub (`install.sh`).
-- `--with-graylog` also installs a new Graylog Open on the same machine and connects it: inputs for syslog, NetFlow and Beats, content packs, started streams, alarms, and a limit on the disk space for logs.
+- It asks whether to install Graylog Open on the same machine too (`--with-graylog` answers beforehand) and connects it: inputs for syslog, NetFlow and Beats, content packs, started streams, alarms, and a limit on the disk space for logs.
 - The installer waits for a system that is still updating itself, and uses the packages of the distribution where Docker has none yet.
 - Open WebUI logins are recognised by their address, whatever the log name is (events pack revision 4).
 

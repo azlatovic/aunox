@@ -5,7 +5,8 @@
 services:
   aunox:
     ports: !override
-      - "8090:8090/tcp"     # only the web page: logs and flows reach aunox through Graylog, inside Docker
+      - "8090:8090/tcp"     # web page
+      - "12201:12201/udp"   # logs from a second Graylog elsewhere; this one reaches aunox inside Docker
     networks:
       default: { ipv4_address: 198.18.200.10 }
 

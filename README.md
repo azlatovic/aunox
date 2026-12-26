@@ -62,11 +62,22 @@ credentials. An optional second container finds unusual messages in the logs.
 
 ## Install
 
-**aunox and a new Graylog on one machine.** A fresh Debian or Ubuntu, with a fixed address:
+On a Debian or Ubuntu machine, or a virtual machine on any hypervisor, with a fixed address:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/azlatovic/aunox/main/install.sh | sudo bash -s -- --with-graylog
+curl -fsSL https://raw.githubusercontent.com/azlatovic/aunox/main/install.sh | sudo bash
 ```
+
+It asks one question:
+
+| Answer | For whom |
+|---|---|
+| **1) aunox and a new Graylog** | you have no Graylog yet, or want a separate one for NetFlow |
+| **2) aunox only** | you have a Graylog that receives NetFlow |
+
+For an installation without questions add `-s -- --with-graylog` or `-s -- --without-graylog` after `bash`.
+
+### 1) aunox and a new Graylog
 
 This installs Docker, Graylog Open with its data node and MongoDB, aunox and the anomaly
 detector, and connects them. At the end it prints both addresses and Graylog's password. Then:
@@ -76,16 +87,21 @@ detector, and connects them. At the end it prints both addresses and Graylog's p
    to 2055/udp, Winlogbeat to 5044/tcp.
 3. Name your networks on the Objects page. Networks seen in traffic are proposed.
 
+**Your logs are in another Graylog already?** Then use the new one for NetFlow only. In aunox open
+Settings, download `aunox-events`, install it in the Graylog that holds the logs, and start its stream
+`aunox events` there. To get the alarms there as well, enter that Graylog's address under Send
+alarms and install its input as described below.
+
 Logs may use half of the disk that was free; then the oldest are deleted. NetFlow makes many
 messages, so look after a few days how far back they go: Graylog → System → Indices.
 
-**aunox for a Graylog you have.** Pick the line that fits; the result is the same.
+### 2) aunox only
 
-| Where | How |
-|---|---|
-| A Debian or Ubuntu machine or VM, on any hypervisor | `curl -fsSL https://raw.githubusercontent.com/azlatovic/aunox/main/install.sh \| sudo bash` |
-| Proxmox VE | download the repository to the host, then `bash deploy/proxmox.sh` (creates one new LXC, changes nothing else; options in the file) |
-| Anything with Docker Compose (NAS, Portainer, cloud) | `docker compose up -d --build` in the repository |
+Instead of the command above you can also use:
+
+- **Proxmox VE:** download the repository to the host and run `bash deploy/proxmox.sh`. It creates one
+  new LXC and changes nothing else; the options are listed in the file.
+- **Anything with Docker Compose** (NAS, Portainer, cloud): `docker compose up -d --build` in the repository.
 
 Open `http://<address>:8090`:
 
@@ -103,6 +119,8 @@ Open `http://<address>:8090`:
    address, port 12203 and GELF HTTP, save. **Download input for Graylog**, install that pack in
    Graylog too, and delete the file: it contains a key. **Send a test** shows whether it works.
 4. **Name your networks** on the Objects page.
+
+### Later
 
 **Update:** run the same command again. Data, settings and passwords are kept, and the old
 program stays in `/opt/aunox.bak-<time>`.
@@ -146,7 +164,7 @@ Forgot the admin password: `docker exec aunox python -m app reset-password`.
 - There is one admin account. Wrong passwords are only slowed down, there is no lockout yet.
 - GELF over UDP has no authentication. List your Graylog servers in Settings → Allowed
   Graylog senders and restrict ports 12201 and 12202 to them with a firewall.
-- Installed with Graylog: ports 9000, 514, 2055 and 5044 are open to the network as well, and
+- Installed with Graylog: ports 9000, 514, 2055, 5044 and 12201/udp are open to the network as well, and
   Docker opens them past `ufw`. Keep the machine inside your network.
 - aunox stores addresses, user names and login events of your network. Treat the `/data`
   volume, and screenshots, accordingly.

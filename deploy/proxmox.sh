@@ -58,5 +58,5 @@ pct exec "$ID" -- mkdir -p /root/aunox-package
 pct push "$ID" "$P" /root/aunox-package/p.tar.gz
 pct exec "$ID" -- tar xzf /root/aunox-package/p.tar.gz -C /root/aunox-package --strip-components=1
 pct exec "$ID" -- rm /root/aunox-package/p.tar.gz
-pct exec "$ID" -- bash /root/aunox-package/deploy/install.sh "${PASS[@]}"
+pct exec "$ID" -- bash /root/aunox-package/deploy/install.sh --without-graylog "${PASS[@]}"
 pct exec "$ID" -- rm -rf /root/aunox-package

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Installs or updates Aurum NOX on a Debian or Ubuntu machine, straight from GitHub:
 #   curl -fsSL https://raw.githubusercontent.com/azlatovic/aunox/main/install.sh | sudo bash
-# with a new Graylog on the same machine:
-#   curl -fsSL https://raw.githubusercontent.com/azlatovic/aunox/main/install.sh | sudo bash -s -- --with-graylog
+# It asks whether to install a new Graylog as well. To answer beforehand:
+#   curl -fsSL https://raw.githubusercontent.com/azlatovic/aunox/main/install.sh | sudo bash -s -- --with-graylog      (or --without-graylog)
 # Options are those of deploy/install.sh. AUNOX_REF=<branch or tag> picks another version than main.
 set -euo pipefail
 

@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Aurum NOX on any Debian or Ubuntu machine: physical, VM or container. Installs Docker if it is missing, builds the
 # images and starts aunox. Run it again to update: data and settings are kept.
-#   sudo bash deploy/install.sh [--with-graylog] [--no-detector] [--no-start]
+#   sudo bash deploy/install.sh [--with-graylog | --without-graylog] [--no-detector] [--no-start]
 # --with-graylog also installs a new Graylog (Open) on this machine and connects the two. 8 GB of memory at least.
+# With neither of the two, a first installation asks; where nobody can answer, it installs aunox only.
 set -euo pipefail
-DETECTOR=1; START=1; GRAYLOG=0
+DETECTOR=1; START=1; GRAYLOG=""
 for a in "$@"; do
   case "$a" in
     --with-graylog) GRAYLOG=1;;
+    --without-graylog) GRAYLOG=0;;
     --no-detector) DETECTOR=0;;
     --no-start) START=0;;          # install and test, then leave it stopped (to move data in from another machine)
     *) echo "unknown option: $a" >&2; exit 2;;
@@ -22,6 +24,21 @@ ok() { echo "  OK: $*"; }
 VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$SRC/app/__init__.py")
 [ -n "$VERSION" ] || fail "run it from the unpacked aunox package"
 grep -qs '^COMPOSE_FILE=.*graylog' "$DIR/.env" && GRAYLOG=1          # installed with Graylog before: stays so
+if [ -z "$GRAYLOG" ] && [ ! -d "$DIR" ] && [ "$START" = 1 ] && (: <>/dev/tty) 2>/dev/null; then
+  cat > /dev/tty <<'EOF'
+What should this machine run?
+
+  1) aunox and a new Graylog   you have no Graylog yet, or want a separate one for NetFlow (8 GB of memory)
+  2) aunox only                you have a Graylog that receives NetFlow
+
+EOF
+  while :; do
+    printf 'Your choice [1 or 2]: ' > /dev/tty
+    read -r A < /dev/tty || fail "no answer. Give --with-graylog or --without-graylog"
+    case "$A" in 1) GRAYLOG=1; break;; 2) GRAYLOG=0; break;; esac
+  done
+fi
+GRAYLOG=${GRAYLOG:-0}
 [ "$GRAYLOG$START" != 10 ] || fail "--with-graylog and --no-start do not go together"
 APT="apt-get -o DPkg::Lock::Timeout=600 -q"                         # a fresh machine is often still updating itself
 MEM=$(awk '/^MemTotal/ {print int($2/1024)}' /proc/meminfo)
