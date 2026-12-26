@@ -101,3 +101,20 @@ const NOX = {
 };
 // what stands under a name: the address, or for a cloud service that it is one
 NOX.addr = (ip) => (ip === 'm365' || ip.startsWith('m365:') ? 'Microsoft 365' : ip);
+// Live messages from the server, only while this tab can be seen. A browser opens at most six connections to one
+// server for all tabs together, so tabs left open in the background would keep every other page from loading.
+NOX.live = (onMessage, onShow, onState = () => {}) => {
+  let es = null;
+  const stop = () => { if (es) { es.close(); es = null; } };
+  const start = () => {
+    if (es || document.hidden) return;
+    es = new EventSource('/api/stream');
+    es.onopen = () => onState(true);
+    es.onerror = () => onState(false);
+    es.onmessage = (m) => { let msg; try { msg = JSON.parse(m.data); } catch (e) { return; } onMessage(msg); };
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else { start(); onShow(); } });
+  window.addEventListener('pagehide', stop);
+  window.addEventListener('pageshow', start);
+  start();
+};

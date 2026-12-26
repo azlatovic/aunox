@@ -1,5 +1,5 @@
 # Aurum NOX (aunox): one image, Vector built in.
-#   docker build -t aunox:0.8.7 .
+#   docker build -t aunox:0.8.8 .
 ARG VECTOR_VERSION=0.53.0
 
 FROM timberio/vector:${VECTOR_VERSION}-debian AS vector

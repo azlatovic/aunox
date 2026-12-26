@@ -197,12 +197,10 @@ async function load() {
   });
   await load();
   let soon = null;
-  const es = new EventSource('/api/stream');
-  es.onmessage = (m) => {
-    let msg; try { msg = JSON.parse(m.data); } catch (e) { return; }
+  NOX.live((msg) => {
     if (msg.type === 'tick' && H.win > 60) return;            // coarse views do not need every tick
     if (msg.ip && msg.ip !== H.ip && msg.type !== 'alarm' && msg.type !== 'tick') return;
     clearTimeout(soon); soon = setTimeout(load, msg.type === 'tick' ? 100 : 400);
-  };
-  setInterval(load, 60000);
+  }, load);
+  setInterval(() => { if (!document.hidden) load(); }, 60000);
 })();

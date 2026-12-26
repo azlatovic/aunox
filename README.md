@@ -65,7 +65,7 @@ credentials. An optional second container finds unusual messages in the logs.
 On a Debian or Ubuntu machine, or a virtual machine on any hypervisor, with a fixed address:
 
 ```
-curl -fsSL https://raw.githubusercontent.com/azlatovic/aunox/main/install.sh | sudo bash
+sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/azlatovic/aunox/main/install.sh)"
 ```
 
 It asks one question:
@@ -75,7 +75,11 @@ It asks one question:
 | **1) aunox and a new Graylog** | you have no Graylog yet, or want a separate one for NetFlow |
 | **2) aunox only** | you have a Graylog that receives NetFlow |
 
-For an installation without questions add `-s -- --with-graylog` or `-s -- --without-graylog` after `bash`.
+Without the question, for scripts:
+
+```
+curl -fsSL https://raw.githubusercontent.com/azlatovic/aunox/main/install.sh | sudo bash -s -- --with-graylog      # or --without-graylog
+```
 
 ### 1) aunox and a new Graylog
 

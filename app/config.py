@@ -129,6 +129,8 @@ class Settings:
             except (ValueError, KeyError):
                 continue
         self._nets.sort(key=lambda x: x[0].prefixlen, reverse=True)
+        # their broadcast addresses: nobody lives there (a /31 or /32 has none)
+        self.broadcasts = {str(n.broadcast_address) for n, _ in self._nets if n.version == 4 and n.prefixlen < 31}
         self._groups: dict[str, tuple[str, str, bool]] = {}   # address -> group, cleared when networks change
 
     def save(self) -> None:

@@ -34,7 +34,10 @@ What should this machine run?
 EOF
   while :; do
     printf 'Your choice [1 or 2]: ' > /dev/tty
-    read -r A < /dev/tty || fail "no answer. Give --with-graylog or --without-graylog"
+    # some versions of sudo pass no keys on when the script comes through a pipe: never wait for ever
+    read -r -t 60 A < /dev/tty || fail "no answer arrived. Start it again with the answer in the command:
+    curl -fsSL https://raw.githubusercontent.com/azlatovic/aunox/main/install.sh | sudo bash -s -- --with-graylog
+  or --without-graylog"
     case "$A" in 1) GRAYLOG=1; break;; 2) GRAYLOG=0; break;; esac
   done
 fi

@@ -162,7 +162,7 @@
   "set.total": "total",
   "set.errors": "errors",
   "set.from": "from",
-  "set.networks_text": "Internal networks become groups in the graph. Networks seen in traffic are proposed below; give them a short name. Addresses outside private ranges are shown as Internet.",
+  "set.networks_text": "Internal networks become groups in the graph. Networks seen in traffic are proposed below; give them a short name. Any size works: 192.168.100.0/23 is one line, for example. Until a network is entered here, its hosts are shown in groups of /24. Addresses outside private ranges are shown as Internet.",
   "set.name_ph": "short name, e.g. servers",
   "set.remove": "Remove",
   "set.add": "Add",

@@ -569,3 +569,20 @@ def test_a_router_belongs_where_it_is_the_gateway(env):
     assert site() == {"10.20.1.1": "Main", "10.20.9.43": "Branch", "10.20.9.44": "Fourth"}
     s.data["hosts"]["10.20.3.254"] = "branch-gw"                    # the gateway of two sites: traffic decides again
     assert site()["10.20.9.43"] != "Branch"
+
+
+def test_broadcast_is_nobody_on_either_side(env):
+    s, _, _ = env
+    s.data["networks"] = [{"cidr": "192.168.100.0/23", "name": "Office"}, {"cidr": "10.9.0.0/25", "name": "Small"}]
+    s.save()
+    parse = lambda src, sport, dst, dport: flow_from_netflow(
+        {"_nf_src_address": src, "_nf_dst_address": dst, "_nf_src_port": sport, "_nf_dst_port": dport, "_nf_proto_name": "UDP", "_nf_bytes": 60},
+        s.is_internal, set(), set(), broadcasts=s.broadcasts)
+    # a device looks for others on a high port: this used to be turned round into a scan from the broadcast address
+    assert parse("192.168.101.20", 44409, "192.168.101.255", 56700) is None
+    assert parse("192.168.101.20", 56700, "192.168.101.255", 6667) is None
+    assert parse("10.9.0.5", 44409, "10.9.0.127", 56700) is None             # the last address of a /25
+    assert parse("10.9.0.5", 44409, "10.9.0.126", 5000) is not None
+    assert parse("192.168.101.20", 44409, "239.1.2.3", 56700) is None
+    # both halves of a /23 are one group
+    assert s.group_of("192.168.100.7")[0] == s.group_of("192.168.101.20")[0] == "192.168.100.0/23"

@@ -72,12 +72,17 @@ def _bool(v) -> bool | None:
     return None
 
 
-def _noise_dst(ip: str) -> bool:
+def _nobody(ip: str, broadcasts=frozenset()) -> bool:
+    """Broadcast, multicast and empty addresses: a message to everyone, not a conversation. Neither end of a flow may
+    be one, because turning client and server round can put it on either side."""
+    if ip in broadcasts:
+        return True
     a = ipaddress.ip_address(ip)
     return a.is_multicast or a.is_unspecified or (a.version == 4 and ip.endswith(".255"))
 
 
-def flow_from_netflow(msg: dict, is_internal, ignore_ports: set[int], ignore_hosts: set[str], probe_max: int = 300) -> Flow | None:
+def flow_from_netflow(msg: dict, is_internal, ignore_ports: set[int], ignore_hosts: set[str], probe_max: int = 300,
+                      broadcasts=frozenset()) -> Flow | None:
     """One Graylog NetFlow message -> Flow in client -> server direction, or None for noise."""
     src, dst = _ip(field(msg, "nf_src_address")), _ip(field(msg, "nf_dst_address"))
     if not src or not dst:
@@ -98,7 +103,7 @@ def flow_from_netflow(msg: dict, is_internal, ignore_ports: set[int], ignore_hos
     if answer:
         src, dst, dport = dst, src, sport
     return accept(Flow(src, dst, dport, proto, nbytes, 1, is_probe(proto, flags, nbytes, probe_max), exporter(msg)),
-                  is_internal, ignore_ports, ignore_hosts)
+                  is_internal, ignore_ports, ignore_hosts, broadcasts)
 
 
 # names some devices send in DHCP that say nothing about them (an interface or a placeholder)
@@ -127,10 +132,10 @@ def is_probe(proto: str, flags, nbytes: int, probe_max: int) -> int:
     return 1 if nbytes <= probe_max else 0
 
 
-def accept(f: Flow, is_internal, ignore_ports: set[int], ignore_hosts: set[str]) -> Flow | None:
+def accept(f: Flow, is_internal, ignore_ports: set[int], ignore_hosts: set[str], broadcasts=frozenset()) -> Flow | None:
     if not (is_internal(f.src) or is_internal(f.dst)):
         return None
-    if _noise_dst(f.dst) or f.port in ignore_ports:
+    if _nobody(f.dst, broadcasts) or _nobody(f.src, broadcasts) or f.port in ignore_ports:
         return None
     if f.src in ignore_hosts or f.dst in ignore_hosts:
         return None

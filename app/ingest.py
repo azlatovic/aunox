@@ -56,7 +56,7 @@ class GelfUDP(asyncio.DatagramProtocol):
                 handle_event(eng, msg, now)
             else:
                 fl = flow_from_netflow(msg, s.is_internal, set(s["flows"]["ignore_ports"]), set(s["flows"]["ignore_hosts"]),
-                                       int(s["detection"]["probe_max_bytes_per_flow"]))
+                                       int(s["detection"]["probe_max_bytes_per_flow"]), s.broadcasts)
                 if fl:
                     eng.add_flow(fl, now)
         except Exception:   # one bad message must never stop the listener
@@ -137,6 +137,7 @@ def render_vector_config(settings, http_port: int, detector: str = "") -> str:
         "INGEST_URL": f"http://127.0.0.1:{http_port}/ingest/flows",
         "INGEST_TOKEN": settings.ingest_token,
         "INTERNAL_CIDRS": "[" + ", ".join(f'"{c}"' for c in dict.fromkeys(internal)) + "]",
+        "BROADCASTS": "[" + ", ".join(f'"{b}"' for b in sorted(settings.broadcasts)) + "]",
         "IGNORE_PORTS": "[" + ", ".join(str(int(p)) for p in settings["flows"]["ignore_ports"]) + "]",
         "IGNORE_HOSTS": "[" + ", ".join(f'"{h}"' for h in settings["flows"]["ignore_hosts"]) + "]",
         "BATCH_MS": str(int(settings["flows"]["batch_seconds"]) * 1000),

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.8 - 2026-12-26
+- Several open aunox tabs no longer block each other: a browser opens at most six connections to one server, and every tab held one for good. Now only the tab that can be seen does.
+- Broadcast messages no longer look like a port scan from the broadcast address (seen with devices that look for others on a high port). This also covers networks that are not /24, once they are entered under Objects.
+- Objects > Networks says that networks of any size can be entered.
+- Installer: the question about Graylog also works with sudo-rs, the sudo of Ubuntu 26.04 (new command in the README), and never waits longer than a minute.
+
 ## 0.8.7 - 2026-12-26
 - Installation with one command straight from GitHub (`install.sh`).
 - It asks whether to install Graylog Open on the same machine too (`--with-graylog` answers beforehand) and connects it: inputs for syslog, NetFlow and Beats, content packs, started streams, alarms, and a limit on the disk space for logs.

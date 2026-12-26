@@ -529,7 +529,7 @@ def create_app(state) -> FastAPI:
         n = 0
         for it in items:
             f = flow_from_batch_item(it)
-            if f and accept(f, ip_, ports, hosts):
+            if f and accept(f, ip_, ports, hosts, s.broadcasts):
                 eng.add_flow(f, now)
                 n += f.flows
         eng.feeds["flows"].hit("vector", now, n)

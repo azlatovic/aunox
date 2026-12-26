@@ -101,7 +101,7 @@ async function health() {
   await NOX.init();
   if (new URLSearchParams(location.search).get('welcome')) $('welcome').hidden = false;
   await load(); await health();
-  setInterval(health, 5000);
+  setInterval(() => { if (!document.hidden) health(); }, 5000);
   $('packHost').addEventListener('input', packLinks);
   $('clearSenders').onclick = () => saveSenders([]);
   $('logout').onclick = async () => { await NOX.post('/api/logout'); location.href = '/login'; };

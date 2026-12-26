@@ -124,6 +124,10 @@ transforms:
       if g == null { g = ._nf_tcp_flags }
       flags = to_int(g) ?? -1
       if src == "" || dst == "" { abort }
+      # a message to everyone is not a conversation (before client and server are turned round below)
+      if ip_cidr_contains("224.0.0.0/4", dst) ?? false { abort }
+      if ends_with(dst, ".255") || ends_with(src, ".255") { abort }
+      if includes({{BROADCASTS}}, dst) || includes({{BROADCASTS}}, src) { abort }
       # the router that exported the flow: Graylog's message source
       g = .host
       if g == null { g = .source }
@@ -146,8 +150,6 @@ transforms:
       src_in = ip_cidr_contains(internal, src) ?? false
       dst_in = ip_cidr_contains(internal, dst) ?? false
       if !src_in && !dst_in { abort }
-      if ip_cidr_contains("224.0.0.0/4", dst) ?? false { abort }
-      if ends_with(dst, ".255") { abort }
       if includes({{IGNORE_PORTS}}, dport) { abort }
       if includes({{IGNORE_HOSTS}}, src) || includes({{IGNORE_HOSTS}}, dst) { abort }
 

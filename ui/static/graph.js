@@ -1033,14 +1033,8 @@ let soon = null;
 function schedule(ms) { if (!S.live) return; clearTimeout(soon); soon = setTimeout(load, ms); }
 
 function connect() {
-  const es = new EventSource('/api/stream');
-  es.onopen = () => $('live').classList.remove('down');
-  es.onerror = () => $('live').classList.add('down');
-  es.onmessage = (m) => {
-    let msg; try { msg = JSON.parse(m.data); } catch (e) { return; }
-    if (msg.type === 'tick') schedule(50);
-    else schedule(400);   // new host, login, alarm: show it right away
-  };
+  // a new host, a login or an alarm is shown right away
+  NOX.live((msg) => schedule(msg.type === 'tick' ? 50 : 400), () => schedule(0), (up) => $('live').classList.toggle('down', !up));
 }
 
 // ---- right-click menu ------------------------------------------------------
@@ -1261,5 +1255,5 @@ function bind() {
   loadPos(); bind(); bindZoom();
   await load(Object.keys(S.gpos).length === 0);
   connect();
-  setInterval(() => schedule(0), 30000);   // safety refresh if the live stream is cut
+  setInterval(() => { if (!document.hidden) schedule(0); }, 30000);   // safety refresh if the live stream is cut
 })();
