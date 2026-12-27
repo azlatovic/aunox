@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0 - 2026-12-27
+- "Group by state" on the graph (Off, Ring, Separate): hosts under attack, unusual or new stand apart from the normal ones, on a ring around them or each state in a circle of its own, with the number of hosts. The browser remembers the choice; Ring is the default.
+- More than 20 normal hosts in a network move closer together and show their names when you zoom in or point at them. Networks with many hosts are arranged much faster.
+
+## 0.8.9 - 2026-12-27
+- A machine that sends NetFlow about itself (softflowd, winflowd) is no longer drawn as a router until it has said enough: a router is drawn only once a device has reported other people's traffic. Traffic between neighbours that its network card overhears does not make it a router either.
+
 ## 0.8.8 - 2026-12-26
 - Several open aunox tabs no longer block each other: a browser opens at most six connections to one server, and every tab held one for good. Now only the tab that can be seen does.
 - Broadcast messages no longer look like a port scan from the broadcast address (seen with devices that look for others on a high port). This also covers networks that are not /24, once they are entered under Objects.

@@ -222,9 +222,11 @@ class Engine:
             x["seen"] = x.get("seen", 0) + f.flows
             if dev in (self.router_of(f.src), self.router_of(f.dst)):
                 x["own"] = x.get("own", 0) + f.flows
-            if x["seen"] > 20000:                 # recent traffic counts most
-                x["seen"], x["own"] = x["seen"] / 2, x.get("own", 0) / 2
             ga, gb = self.gid(f.src), self.gid(f.dst)
+            if ga == gb and dev not in (self.router_of(f.src), self.router_of(f.dst)):
+                x["near"] = x.get("near", 0) + f.flows      # between two others in one network: nothing a router forwards
+            if x["seen"] > 20000:                 # recent traffic counts most
+                x["seen"], x["own"], x["near"] = x["seen"] / 2, x.get("own", 0) / 2, x.get("near", 0) / 2
             x["intra" if ga == gb else "inter"] = x.get("intra" if ga == gb else "inter", 0) + f.bytes
             # who talks to whom, as each device reports it: a hypervisor reports only traffic of its own VMs
             pairs = self.exp_pairs.setdefault(f.exp, {})
@@ -379,18 +381,22 @@ class Engine:
     def device_kind(self, exp: str) -> tuple[str, bool]:
         """What a NetFlow device is: (router | hypervisor | host, set by hand). Unless set by hand, a device
         that reports (almost) only its own traffic is an ordinary host with softflowd, winflowd or similar - a tenth
-        may be strays its network card sees - and anything else is a router."""
+        may be strays its network card sees, more if they are between neighbours in one network, which no router
+        forwards. A router is drawn once a device has reported other people's traffic, not before: a quiet machine
+        can take hours to say much, a router shows within seconds what it is."""
         dev = self.router_of(exp)
         conf = self.s.data.get("routers") or {}
         kind = (conf.get(dev) or {}).get("kind")
         if kind in ("router", "hypervisor", "host"):
             return kind, True
-        seen = own = 0
+        seen = own = near = 0
         for ip, v in self.exporters.items():
             if self.router_of(ip) == dev:
                 seen += v.get("seen", 0)
                 own += v.get("own", 0)
-        if seen >= 200 and own >= 0.9 * seen:
+                near += v.get("near", 0)
+        foreign = seen - near - own                    # what only a router would forward
+        if own >= 0.9 * seen or (foreign <= 0.1 * (seen - near) and (seen < 20 or own >= 0.5 * seen)):
             return "host", False
         return ("host" if any(self.own_addresses(ip) for ip in self.exporters if self.router_of(ip) == dev) else "router"), False
 
@@ -406,7 +412,7 @@ class Engine:
         x["own_at"] = self.live_ts
         pairs = self.exp_pairs.get(exp) or {}
         total = sum(pairs.values())
-        if total < 200:
+        if total < 50:
             return x.get("addrs", [])
         near: dict[str, set] = defaultdict(set)
         for a, b in pairs:
@@ -1043,6 +1049,8 @@ class Engine:
                 n = nodes[ip] = {"ip": ip, "name": name, "g": gid, "conns": 0, "bytes": 0, "att_out": 0, "att_in": 0,
                                  "first_seen": h.get("first_seen", 0), "via": h.get("first_via", ""), "mac": h.get("mac", ""),
                                  "role": roles.get(ip, ""), "agg": agg}
+                if (self.s["hosts"] or {}).get(ip):
+                    n["own"] = True                       # a name somebody gave it
                 svc = self.services.names(ip) if self.services and not agg else []
                 if svc:
                     n["svc"] = svc

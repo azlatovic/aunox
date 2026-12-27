@@ -586,3 +586,35 @@ def test_broadcast_is_nobody_on_either_side(env):
     assert parse("192.168.101.20", 44409, "239.1.2.3", 56700) is None
     # both halves of a /23 are one group
     assert s.group_of("192.168.100.7")[0] == s.group_of("192.168.101.20")[0] == "192.168.100.0/23"
+
+
+def test_a_quiet_machine_with_softflowd_is_never_taken_for_a_router(env):
+    s, _, eng = env
+    t = 1_700_000_000
+    kind = lambda ip: eng.device_kind(ip)[0]
+    exp = "10.20.1.51"
+    eng.add_flow(Flow("10.20.1.60", "10.20.1.70", 445, "TCP", 900, 1, 0, exp), t)      # overheard before it says anything
+    assert kind(exp) == "host"
+    for i in range(12):                                   # one connection after another, from the first one on
+        eng.add_flow(Flow(exp, f"10.20.2.{i + 5}", 443, "TCP", 900, 1, 0, exp), t + i)
+        assert kind(exp) == "host"
+    # its card also hears its neighbours talk to each other (switch flooding, promiscuous mode)
+    for i in range(8):
+        eng.add_flow(Flow("10.20.1.60", f"10.20.1.{i + 70}", 445, "TCP", 900, 1, 0, exp), t + 20)
+    for i in range(40):
+        eng.add_flow(Flow(exp, f"10.20.2.{i + 5}", 443, "TCP", 900, 1, 0, exp), t + 30)
+    for i in range(15):
+        eng.add_flow(Flow("10.20.1.60", f"10.20.1.{i + 70}", 445, "TCP", 900, 1, 0, exp), t + 40)
+    assert kind(exp) == "host"
+    # a real router shows it at once, although others also talk to the router itself
+    gw = "10.20.1.1"
+    for i in range(25):
+        eng.add_flow(Flow(f"10.20.1.{i + 100}", "192.0.2.7", 443, "TCP", 900, 1, 0, gw), t + 50)
+        if i % 3 == 0:
+            eng.add_flow(Flow(f"10.20.1.{i + 100}", gw, 8291, "TCP", 900, 1, 0, gw), t + 50)
+    assert kind(gw) == "router"
+    # one that hears mostly others is no ordinary machine, even inside one network (a hypervisor, a mirror port)
+    for i in range(60):
+        eng.add_flow(Flow(f"10.20.1.{i + 100}", f"10.20.1.{200 + i % 9}", 445, "TCP", 900, 1, 0, "10.20.1.13"), t + 60)
+    eng.add_flow(Flow("10.20.1.13", "10.20.1.200", 445, "TCP", 900, 9, 0, "10.20.1.13"), t + 60)
+    assert kind("10.20.1.13") == "router"
