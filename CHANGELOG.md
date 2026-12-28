@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.11.1 - 2026-12-28
+- Right click on the "Unusual" button above the graph: "Mark everything unusual as normal", for all networks at once and also outside the chosen period. It shows how much that is and asks once more. What turned up after the picture was loaded stays unusual, and so do alarms of attacks.
+
+## 0.11.0 - 2026-12-28
+- Panels: networks, routers and sites are packed as rectangles, so the drawing has far fewer empty places and an even density. A network is only as wide as its hosts need, a long title is written in two lines, and a site has a rectangular outline. Up to 60 hosts in one panel keep their names (was 40).
+- Panels, "Through routers": a network that appears or goes no longer rearranges the whole drawing, and neither does opening the page again.
+- Right click on a network (or its Unusual panel): "Mark all unusual here as normal". It learns the new behaviour of exactly the hosts listed in the menu as normal and dismisses their log findings; alarms of attacks stay.
+- "Zoom to area": a button for what Shift and the mouse did before. The rectangle can now also start on a host.
+
 ## 0.10.1 - 2026-12-28
 - Names under the hosts are shorter in every view: an address shows its last two parts (..100.25, the title of the network gives the rest) and a long name its first 15 characters. Point at a host to see all of it. Hosts on the Internet keep their full address and name.
 - Panels take about half the room: rows and columns are closer together, and among the normal hosts those with a name come first, then the addresses.

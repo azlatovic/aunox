@@ -42,10 +42,10 @@ const WINDOWS = [[30, '30 min'], [60, '1 h'], [480, '8 h'], [1440, '24 h']];
 function rad(n) { const r = 9 + 19 * Math.sqrt((n.conns || 0) / S.maxC); return n.panel ? n.panel + (r - 9) * (n.dense ? 0.42 : 0.25) : n.dense ? 5 + (r - 9) * 0.5 : n.m365 ? Math.max(14, Math.min(18, r)) : r; }
 
 function savePos() {
-  try { localStorage.setItem('aunox.layout.v7', JSON.stringify({ gpos: S.gpos, routed: S.gposR, rel: S.rel, core: S.core })); } catch (e) { /* optional */ }
+  try { localStorage.setItem('aunox.layout.v8', JSON.stringify({ gpos: S.gpos, routed: S.gposR, rel: S.rel, core: S.core })); } catch (e) { /* optional */ }
 }
 function loadPos() {
-  try { const v = JSON.parse(localStorage.getItem('aunox.layout.v7') || '{}'); S.gpos = v.gpos || {}; S.gposR = v.routed || {}; S.rel = v.rel || {}; S.core = v.core || {}; } catch (e) { /* optional */ }
+  try { const v = JSON.parse(localStorage.getItem('aunox.layout.v8') || '{}'); S.gpos = v.gpos || {}; S.gposR = v.routed || {}; S.rel = v.rel || {}; S.core = v.core || {}; } catch (e) { /* optional */ }
 }
 
 // ---- layout ---------------------------------------------------------------
@@ -56,7 +56,24 @@ const GAP = 22, HUB_R = 44;      // room between groups; room a router needs
 function aspect() { const c = $('canvas'); const a = c && c.clientHeight ? c.clientWidth / c.clientHeight : 1.6; return Math.max(1, Math.min(2.6, a || 1.6)); }
 // a network is a circle, or a box (half width hw, half height hh) when its hosts stand in panels
 const halfW = (g) => g.hw || g.R, halfH = (g) => g.hh || g.R;
+// Panels: everything is a rectangle, a network with its title above it, a router with its name, a site with all it holds
+const inPanels = () => S.by === 'panels';
+const titleLines = (g) => (g.internet || (g.id + ' · ' + shortName(g)).length * 7.9 + 8 <= 2 * g.hw || shortName(g) === g.id ? 1 : 2);
+function boxOf(g) {
+  if (g.internet) return { x0: g.x - g.R * 1.1, x1: g.x + g.R * 1.15, y0: g.y - g.R * 1.05 - 20, y1: g.y + g.Rm * 1.05 + 6 };
+  if (g.hub) return { x0: g.x - 40, x1: g.x + 40, y0: g.y - 24, y1: g.y + 42 };
+  return { x0: g.x - g.hw, x1: g.x + g.hw, y0: g.y - g.hh - (titleLines(g) > 1 ? 36 : 22), y1: g.y + g.hh };
+}
+function boundsOf(B) { return { x0: Math.min(...B.map((b) => b.x0)), x1: Math.max(...B.map((b) => b.x1)), y0: Math.min(...B.map((b) => b.y0)), y1: Math.max(...B.map((b) => b.y1)) }; }
+function siteRect(ms) { const b = boundsOf(ms.map(boxOf)); return { x0: b.x0 - 12, x1: b.x1 + 12, y0: b.y0 - 6, y1: b.y1 + 12 }; }
+function unitBox(u) {
+  if (!u.site) return boxOf(u.ms[0]);
+  const b = siteRect(u.ms), w = u.site.length * 6, m = (b.x0 + b.x1) / 2;
+  return { x0: Math.min(b.x0, m - w), x1: Math.max(b.x1, m + w), y0: b.y0 - 32, y1: b.y1 };
+}
+const apart = (a, b) => Math.max(b.x0 - a.x1, a.x0 - b.x1, b.y0 - a.y1, a.y0 - b.y1);      // room between two rectangles
 function between(a, b) {      // free room between two networks, negative when they overlap
+  if (inPanels()) return apart(boxOf(a), boxOf(b));
   const dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y);
   if (!a.hw !== !b.hw) {      // a circle beside a box: from its middle to the nearest point of the box
     const c = a.hw ? b : a, q = a.hw ? a : b;
@@ -84,20 +101,19 @@ const titleW = (c) => Math.min(halfW(c) + 60, (c.id + ' · ' + shortName(c)).len
 // Shapes are compared by how far they reach in 32 directions: exact enough for circles and convex outlines, and fast.
 const DIRS = Array.from({ length: 32 }, (_, k) => [Math.cos(k * Math.PI / 16), Math.sin(k * Math.PI / 16)]);
 function outlinePts(ms) {    // the points an outline has to go round: networks with their titles, and routers
+  if (inPanels()) { const b = siteRect(ms); return [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]]; }
   const pts = [], ring = (x, y, a, b) => DIRS.forEach(([c, d]) => pts.push([x + c * a, y + d * b]));
   ms.forEach((g) => {
     if (g.hub) { ring(g.x, g.y, HUB_R + 14, HUB_R + 10); return; }
     const w = titleW(g), h = halfH(g);
-    if (g.hw) [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([c, d]) => pts.push([g.x + c * (g.hw + 14), g.y + d * (h + 14)])); else ring(g.x, g.y, g.R + 16, g.R + 16);
+    ring(g.x, g.y, g.R + 16, g.R + 16);
     pts.push([g.x - w, g.y - h - 28], [g.x + w, g.y - h - 28]);
   });
   return pts;
 }
 function unitShape(u) {
-  if (!u.site) {      // a circle, or a box with its title above
-    const g = u.ms[0], t = g.hw && titleW(g);
-    return DIRS.map(([c, d]) => g.x * c + g.y * d + (g.hw ? Math.max(Math.abs(c) * g.hw + Math.abs(d) * g.hh, Math.abs(c) * t - d * (g.hh + 20)) : g.R));
-  }
+  if (inPanels()) { const b = unitBox(u); return DIRS.map(([c, d]) => Math.max(b.x0 * c, b.x1 * c) + Math.max(b.y0 * d, b.y1 * d)); }
+  if (!u.site) { const g = u.ms[0]; return DIRS.map(([c, d]) => g.x * c + g.y * d + g.R); }
   const pts = outlinePts(u.ms), xs = pts.map((p) => p[0]), top = Math.min(...pts.map((p) => p[1])), mid = (Math.min(...xs) + Math.max(...xs)) / 2;
   pts.push([mid - u.site.length * 5, top - 26], [mid + u.site.length * 5, top - 26]);      // the name of the site above it
   return DIRS.map(([c, d]) => Math.max(...pts.map(([x, y]) => x * c + y * d)));
@@ -108,8 +124,7 @@ function packUnit(u) {       // its own networks side by side, the biggest in th
   ms.forEach((g) => {
     g.x = 0; g.y = 0;
     for (let k = 1; done.length && k < 20000; k++) {      // room for the title of the lower one between two of them
-      if (g.hw || done.some((o) => o.hw) ? done.every((o) => { const u = g.y > o.y ? g : o; return Math.abs(g.x - o.x) - halfW(g) - halfW(o) >= GAP * 0.7 || Math.abs(g.y - o.y) - halfH(g) - halfH(o) >= GAP * 0.7 + (u.hub ? 0 : 20); })
-        : done.every((o) => { const dy = Math.abs(o.y - g.y); return Math.hypot(o.x - g.x, dy) >= o.R + g.R + GAP * 0.7 + (dy > Math.abs(o.x - g.x) * 0.6 ? 14 : 0); })) break;
+      if (done.every((o) => { const dy = Math.abs(o.y - g.y); return Math.hypot(o.x - g.x, dy) >= o.R + g.R + GAP * 0.7 + (dy > Math.abs(o.x - g.x) * 0.6 ? 14 : 0); })) break;
       const a = k * 2.39996, r = 8 * Math.sqrt(k); g.x = Math.cos(a) * r * 1.15; g.y = Math.sin(a) * r / 1.15;
     }
     done.push(g);
@@ -119,14 +134,79 @@ const shift = (u, dx, dy) => u.ms.forEach((g) => { g.x += dx; g.y += dy; });
 function clash(A, B, dx, dy) {     // how much A moved by (dx, dy) overlaps B, and the shortest way out
   let worst = Infinity, ux = 0, uy = 0;
   for (let k = 0; k < 32; k++) {
-    const [c, d] = DIRS[k], o = A[k] + dx * c + dy * d + B[(k + 16) % 32] + GAP;
+    const [c, d] = DIRS[k], o = A[k] + dx * c + dy * d + B[(k + 16) % 32] + (inPanels() ? SPACE : GAP);
     if (o < worst) { worst = o; ux = -c; uy = -d; if (o <= 0) break; }
   }
   return { worst: Math.max(0, worst), ux, uy };
 }
 
+// ---- layout of rectangles (Panels) ---
+// Every box goes where the whole drawing stays smallest in the shape of the canvas: against the side of one that
+// stands already. Several orders are tried and the tightest is kept. What stands already is never moved here.
+const SPACE = 16;
+function packBoxes(items, fixed, ar) {      // items: {w, h, corner, near}; returns the top left corner of each
+  const B = fixed.slice(), out = items.map((it) => {
+    let best = null, cost = Infinity; const all = B.length ? boundsOf(B) : null;
+    const test = (x, y) => {
+      const b = { x0: x, x1: x + it.w, y0: y, y1: y + it.h }, W = Math.max(all.x1, b.x1) - Math.min(all.x0, b.x0), H = Math.max(all.y1, b.y1) - Math.min(all.y0, b.y0);
+      const mx = x + it.w / 2, my = y + it.h / 2, to = it.corner ? { x: all.x1, y: all.y0 } : it.near || { x: (B[0].x0 + B[0].x1) / 2, y: (B[0].y0 + B[0].y1) / 2 };
+      const c = Math.max(W, H * ar) + 0.25 * (W + H * ar) + (it.corner || it.near ? 0.3 : 0.12) * Math.hypot(mx - to.x, (my - to.y) * ar);
+      if (c < cost - 0.01 && B.every((o) => apart(b, o) >= SPACE - 0.01)) { cost = c; best = b; }
+    };
+    if (!B.length) best = { x0: 0, y0: 0, x1: it.w, y1: it.h };
+    else B.forEach((p) => {
+      const xs = B.flatMap((o) => [o.x0, o.x1 - it.w, o.x1 + SPACE, o.x0 - SPACE - it.w]).filter((x) => x < p.x1 && x + it.w > p.x0);
+      const ys = B.flatMap((o) => [o.y0, o.y1 - it.h, o.y1 + SPACE, o.y0 - SPACE - it.h]).filter((y) => y < p.y1 && y + it.h > p.y0);
+      new Set(xs).forEach((x) => { test(x, p.y1 + SPACE); test(x, p.y0 - SPACE - it.h); });
+      new Set(ys).forEach((y) => { test(p.x1 + SPACE, y); test(p.x0 - SPACE - it.w, y); });
+    });
+    B.push(best); return best;
+  });
+  const b = boundsOf(B); return { at: out, size: Math.max(b.x1 - b.x0, (b.y1 - b.y0) * ar), area: (b.x1 - b.x0) * (b.y1 - b.y0) };
+}
+const moveTo = (u, b) => { const o = u.ms.length > 1 || u.site ? unitBox(u) : boxOf(u.ms[0]); shift(u, b.x0 - o.x0, b.y0 - o.y0); };
+function packSite(u, pos, ar) {      // its networks and routers; those with a place keep it
+  const stay = u.ms.filter((g) => pos[g.id]), rest = u.ms.filter((g) => !stay.includes(g));
+  stay.forEach((g) => { g.x = pos[g.id].x; g.y = pos[g.id].y; });
+  const size = (g) => { g.x = 0; g.y = 0; const b = boxOf(g); return { g, w: b.x1 - b.x0, h: b.y1 - b.y0 }; }, I = rest.map(size);
+  const nets = I.filter((i) => !i.g.hub), hubs = I.filter((i) => i.g.hub); let best = null;
+  [(i) => i.w * i.h, (i) => i.h, (i) => i.w].forEach((by) => {
+    const L = nets.slice().sort((a, b) => by(b) - by(a)); L.splice(1, 0, ...hubs);
+    (stay.length ? [ar] : [0.8, 1.1, 1.5, 2, 2.8]).forEach((a) => {
+      const p = packBoxes(L, stay.map(boxOf), a), score = p.area * (1 + 0.15 * Math.abs(Math.log(a / ar)));
+      if (!best || score < best.score) best = { L, p, score };
+    });
+  });
+  best.L.forEach((i, k) => moveTo({ ms: [i.g] }, best.p.at[k]));
+}
+function layoutBoxes(G, rt, full, pos) {
+  const at = full ? {} : Object.assign({}, pos, pos['#hubs']), ar = aspect(), H = rt ? hubMembers(rt) : [], owner = {}, most = {};
+  const U = unitsOf(G.concat(H)), known = (u) => u.ms.some((g) => at[g.id]), prim = (u) => u.ms.some((g) => g.id === S.data.primary);
+  if (rt) rt.paths.forEach((p) => [p.a, p.b].forEach((id) => { if (!((p.bytes || 1) <= most[id])) { most[id] = p.bytes || 1; owner[id] = p.via[0]; } }));
+  U.forEach((u) => packSite(u, at, Math.min(1.6, ar)));
+  const old = U.filter(known), fresh = U.filter((u) => !known(u)), isNet = (u) => u.ms.some((g) => g.internet);
+  if (old.length) relaxUnits(old);
+  const items = fresh.map((u) => { const b = unitBox(u); return { u, w: b.x1 - b.x0, h: b.y1 - b.y0, corner: isNet(u) }; });
+  const place = (L) => packBoxes(L, old.map(unitBox), ar); let best = null;
+  [(i) => i.w * i.h, (i) => i.h, (i) => i.w, (i) => Math.max(i.w, i.h * ar)].forEach((by) => {      // the middle first, sites, the others, the Internet last
+    const L = items.slice().sort((a, b) => (a.corner ? 1 : 0) - (b.corner ? 1 : 0) || (prim(b.u) ? 1 : 0) - (prim(a.u) ? 1 : 0) || (b.u.site ? 1 : 0) - (a.u.site ? 1 : 0) || by(b) - by(a));
+    let p = place(L);
+    if (rt) {      // networks without a site stand near the router that joins them to the rest
+      const where = {}; L.forEach((i, k) => i.u.ms.forEach((g) => { if (g.hub) where[g.id] = { x: (p.at[k].x0 + p.at[k].x1) / 2, y: (p.at[k].y0 + p.at[k].y1) / 2 }; }));
+      old.forEach((u) => u.ms.forEach((g) => { if (g.hub) where[g.id] = { x: g.x, y: g.y }; }));
+      L.forEach((i) => { i.near = !i.u.site && !i.corner && !i.u.ms[0].hub ? where[owner[i.u.ms[0].id]] : null; });
+      const q = place(L); if (q.size < p.size * 1.08) p = q;
+    }
+    if (!best || p.size < best.p.size) best = { L, p };
+  });
+  best.L.forEach((i, k) => moveTo(i.u, best.p.at[k]));
+  G.forEach((g) => { pos[g.id] = { x: g.x, y: g.y }; });
+  if (rt) { pos['#hubs'] = {}; H.forEach((h) => { pos['#hubs'][h.id] = { x: h.x, y: h.y }; }); }
+}
+
 function layoutGroups(G, E, full, pos) {
   const named = (g) => !g.internet && g.label.includes(' · '), prim = (g) => g.id === (S.data && S.data.primary);
+  if (inPanels()) { layoutBoxes(G, null, full, pos); return; }
   const U = unitsOf(G), size = (u) => Math.max(...u.ms.map((g) => g.R)), some = (u, f) => u.ms.some(f) ? 1 : 0;
   U.sort((a, b) => (some(b, prim) - some(a, prim)) || (some(a, (g) => g.internet) - some(b, (g) => g.internet)) || (some(b, named) - some(a, named)) || (size(b) - size(a)));
   const placed = [], ar = aspect();
@@ -134,7 +214,7 @@ function layoutGroups(G, E, full, pos) {
     u.old = !full && u.ms.every((g) => pos[g.id]);
     if (u.old) {
       u.ms.forEach((g) => { g.x = pos[g.id].x; g.y = pos[g.id].y; });
-      if (u.site && u.ms.some((a, i) => u.ms.some((b, k) => k > i && between(a, b) < Math.min(GAP - 1, a.hw || b.hw ? GAP * 0.7 - 1 : GAP)))) {   // one of them grew
+      if (u.site && u.ms.some((a, i) => u.ms.some((b, k) => k > i && between(a, b) < Math.min(GAP - 1, GAP)))) {   // one of them grew
         const cx = u.ms.reduce((t, g) => t + g.x, 0) / u.ms.length, cy = u.ms.reduce((t, g) => t + g.y, 0) / u.ms.length; packUnit(u); shift(u, cx, cy);
       }
       placed.push(u);
@@ -180,8 +260,8 @@ function loosen(ms) {        // networks of one site that grew into each other
       if (k <= i) return;
       const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, o = -between(a, b);
       if (o <= 0) return;
-      if (a.hw || b.hw) {      // boxes: the short way out, sideways or up and down
-        const f = (o + 14) / 2, side = Math.abs(dx) - halfW(a) - halfW(b) > Math.abs(dy) - halfH(a) - halfH(b);
+      if (inPanels()) {      // boxes: the short way out, sideways or up and down
+        const p = boxOf(a), q = boxOf(b), f = (o + SPACE) / 2, side = Math.max(q.x0 - p.x1, p.x0 - q.x1) > Math.max(q.y0 - p.y1, p.y0 - q.y1);
         if (side) { const k = dx < 0 ? -f : f; a.x -= k; b.x += k; } else { const k = dy < 0 ? -f : f; a.y -= k; b.y += k; }
         moved = any = true; return;
       }
@@ -196,7 +276,7 @@ function makeRoom(G, rt, pos) {
   const H = rt ? hubMembers(rt, pos['#hubs']) : [], U = unitsOf(G.concat(H));
   let tight = false;
   U.forEach((u) => { tight = loosen(u.ms) || tight; u.shape = unitShape(u); });
-  if (!tight && !U.some((a, i) => U.some((b, k) => k > i && clash(a.shape, b.shape, 0, 0).worst > GAP * 0.6))) return;
+  if (!tight && !U.some((a, i) => U.some((b, k) => k > i && clash(a.shape, b.shape, 0, 0).worst > (inPanels() ? SPACE * 0.7 : GAP * 0.6)))) return;
   relaxUnits(U);
   G.forEach((g) => { pos[g.id] = { x: g.x, y: g.y }; });
   if (rt) { pos['#hubs'] = {}; H.forEach((h) => { pos['#hubs'][h.id] = { x: h.x, y: h.y }; }); }
@@ -204,7 +284,8 @@ function makeRoom(G, rt, pos) {
 // "Through routers": a site keeps its networks and its routers together. The site with the primary network is in the
 // middle, then the other sites; networks without a site stay near the router that joins them to the rest.
 function hubMembers(rt, at) { return rt.routers.map((r) => Object.assign({ hub: true, id: r.id, site: r.site, R: HUB_R, x: 0, y: 0 }, at && at[r.id])); }
-function layoutRouted(G, rt, pos) {
+function layoutRouted(G, rt, pos, full) {
+  if (inPanels()) { layoutBoxes(G, rt, full, pos); return; }
   const prim = G.find((g) => g.id === S.data.primary) || G.filter((g) => !g.internet).sort((a, b) => b.R - a.R)[0];
   if (!prim) return layoutGroups(G, [], true, pos);
   const H = hubMembers(rt), owner = {}, best = {}, ar = aspect(), placed = [];
@@ -486,7 +567,7 @@ function planStates(g, ms) {
 }
 // Panels: a network is a rounded rectangle with its hosts in rows. The normal ones come first, then each hypervisor
 // with its virtual machines, then what stands apart: attack, unusual, new. A host keeps its cell while it is away.
-const CELLS = 40;       // more hosts than this in one panel stand close together, without names
+const CELLS = 60;       // more hosts than this in one panel stand close together, without names
 function cellsOf(id, list) {
   const old = S.slots[id] || {}, ips = list.map((n) => n.ip), s = {}, used = new Set(), here = new Set(Object.keys(S.nodes));
   Object.entries(old).forEach(([ip, i]) => { if (here.has(ip)) { s[ip] = i; used.add(i); } });
@@ -507,7 +588,7 @@ function planPanels(g, ms) {
   if (plain.length) parts.push({ k: 'n', list: plain });
   boxed.forEach((k) => parts.push({ k: 'h', name: k, list: hv[k], head: heads[k] }));
   STATES.slice(0, 3).forEach(([k]) => { if (by[k].length) { parts.push({ k, list: by[k] }); by[k].forEach((n) => { n.out = true; }); } });
-  const top = 26, PAD = 6, SP = 8;
+  const top = 26, PAD = 5, SP = 6;
   parts.forEach((q) => {
     q.id = g.id + '|' + q.k + (q.name || ''); q.dense = q.list.length > CELLS;
     q.list.concat(q.head || []).forEach((n) => { n.panel = q.dense ? 5 : q.k === 'n' || q.k === 'h' ? 6 : 7; n.dense = q.dense; });
@@ -520,34 +601,45 @@ function planPanels(g, ms) {
       return { list, at: c.at, n: c.n, cw: q.dense ? 2 * q.big + 7 : Math.max(2 * q.big + (q.k === 'a' ? 30 : 12), ...list.map((n) => short(n).length * 6.3 + 10)) };
     }).filter(Boolean);
     q.cw = Math.max(...q.subs.map((t) => t.cw)); q.cells = q.subs.reduce((t, u) => t + u.n * u.cw, 0);
-    const title = q.k === 'h' ? (q.name.length + 20) * 6.4 + 40 : 96;
+    const title = q.k === 'h' ? (q.name.length + 20) * 6.4 + 40 : 84;
     q.min = Math.max(title, q.cw + 2 * PAD);
-    q.area = q.cells * q.ch + 2 * PAD * Math.sqrt(q.cells * q.ch) + top * q.min;
   });
-  // the width: wide rather than tall, and the same as before unless that has become quite wrong
-  const best = Math.max(110, Math.min(240, (g.id + ' · ' + shortName(g)).length * 7.9 + 12), ...parts.map((q) => q.min), Math.sqrt(parts.reduce((t, q) => t + q.area, 0) * 1.8)), was = S.cols[g.id];
-  const W = was && was > best * 0.75 && was < best * 1.35 && parts.every((q) => q.min <= was) ? was : best; S.cols[g.id] = W;
   const inner = (u, w) => Math.max(1, Math.floor((w - 2 * PAD + 0.01) / u.cw)), rows = (q, w) => q.subs.reduce((t, u) => t + Math.ceil(u.n / inner(u, w)), 0);
   const high = (q, w) => top + rows(q, w) * q.ch + 4;
-  const p = { box: true, by, at: {}, zones: [] }; let y = SP, i = 0;
-  while (i < parts.length) {      // rows of panels; the last ones of a row share what is left of the width
+  const lines = (W) => {      // rows of panels; the last ones of a row share what is left of the width
+    const out = []; let i = 0, H = SP;
     const natural = (q) => (q.k === 'n' ? W : Math.max(q.min, Math.min(W, Math.min(q.cells, Math.max(2 * q.cw, Math.sqrt(q.cells * q.ch * 2.6))) + 2 * PAD)));
-    const row = [parts[i]]; let w = natural(parts[i]);
-    while (i + row.length < parts.length && parts[i].k !== 'n' && w + SP + natural(parts[i + row.length]) <= W) { w += SP + natural(parts[i + row.length]); row.push(parts[i + row.length]); }
-    const more = (W - w) / row.length, h = Math.max(...row.map((q) => high(q, natural(q) + more))); let x = SP;
-    row.forEach((q) => {
-      const qw = natural(q) + more; let line = 0;
+    while (i < parts.length) {
+      const row = [parts[i]]; let w = natural(parts[i]);
+      while (i + row.length < parts.length && parts[i].k !== 'n' && w + SP + natural(parts[i + row.length]) <= W) { w += SP + natural(parts[i + row.length]); row.push(parts[i + row.length]); }
+      const more = (W - w) / row.length, h = Math.max(...row.map((q) => high(q, natural(q) + more)));
+      out.push({ h, qs: row.map((q) => ({ q, w: natural(q) + more })) }); H += h + SP; i += row.length;
+    }
+    return { out, H };
+  };
+  // the width that takes the least room, wide rather than tall; the same as before unless that has become quite wrong
+  const min = Math.max(g.id.length * 7.9 - 8, ...parts.map((q) => q.min)), longest = Math.max(min, ...parts.map((q) => q.cells + 2 * PAD));
+  const score = (W) => { const h = lines(W).H + 30; return (W + 2 * SP + SPACE) * (h + SPACE) * (1 + 0.2 * Math.abs(Math.log(W / h / 1.5))); };
+  let W = min, least = Infinity; const was = S.cols[g.id];
+  for (let w = min; w < Math.min(longest, 1600) + 6; w += 6) { const c = score(w); if (c < least) { least = c; W = w; } }
+  if (was && was >= min - 0.5 && score(was) < least * 1.3) W = was;
+  S.cols[g.id] = W;
+  const p = { box: true, by, at: {}, zones: [] }; let y = SP;
+  lines(W).out.forEach(({ h, qs }) => {
+    let x = SP;
+    qs.forEach(({ q, w }) => {
+      let line = 0;
       q.subs.forEach((u) => {
-        const cols = inner(u, qw), step = Math.min(u.cw * 1.5, (qw - 2 * PAD) / cols);      // a few hosts in a wide panel stay together
+        const cols = inner(u, w), step = Math.min(u.cw * 1.25, (w - 2 * PAD) / cols);      // a few hosts in a wide panel stay together
         u.list.forEach((n) => { const c = u.at[n.ip]; p.at[n.ip] = { x: x + PAD + (c % cols + 0.5) * step, y: y + top + (line + Math.floor(c / cols)) * q.ch + q.big + (q.k === 'a' ? 14 : 2) }; });
         line += Math.ceil(u.n / cols);
       });
       if (q.head) p.at[q.head.ip] = { x: x + 20, y: y + 16 };
-      p.zones.push({ k: q.k, x, y, w: qw, h, ips: q.list.map((n) => n.ip), name: q.name, head: q.head });
-      x += qw + SP;
+      p.zones.push({ k: q.k, x, y, w, h, ips: q.list.map((n) => n.ip), name: q.name, head: q.head });
+      x += w + SP;
     });
-    y += h + SP; i += row.length;
-  }
+    y += h + SP;
+  });
   p.hw = W / 2 + SP; p.hh = y / 2; p.R = Math.sqrt(p.hw * p.hh);
   return p;
 }
@@ -739,10 +831,11 @@ function prepare(full) {
   S.netsKey = d.nets_key;
   const primChanged = S.primKey !== undefined && d.primary !== S.primKey;
   S.primKey = d.primary;
-  if (rt && (regroup || netsChanged || primChanged)) layoutRouted(G, rt, pos);
+  if (rt && (regroup || netsChanged || primChanged)) layoutRouted(G, rt, pos, full || netsChanged || primChanged || !pos['#hubs'] || (S.rkey !== undefined && S.rkey !== rkey));
   else if (regroup || netsChanged || primChanged) layoutGroups(G, d.edges, full || netsChanged || primChanged || Object.keys(pos).filter((k) => k[0] !== '#').length === 0, pos);
   else { G.forEach((g) => { g.x = pos[g.id].x; g.y = pos[g.id].y; }); makeRoom(G, rt, pos); }
   if (regroup || netsChanged || primChanged) G.forEach((g) => { S.gLaid[g.id] = g.R; });
+  S.rkey = rkey;
   shrinkGroups(G, full);
   S.hvKeys = S.hvKeys || {};
   G.forEach((g) => {
@@ -758,8 +851,8 @@ function prepare(full) {
   if (G.length) {
     const hubs = S.routed ? Object.values(S.hubs) : [];
     const xs = G.flatMap((g) => [g.x - halfW(g), g.x + halfW(g)]).concat(hubs.flatMap((h) => [h.x - 60, h.x + 60]));
-    const ys = G.flatMap((g) => [g.y - halfH(g) - (g.site ? 60 : 24), g.y + halfH(g) + (g.site ? 18 : 0)]).concat(hubs.flatMap((h) => [h.y - 30, h.y + 40]));
-    S.vb = { x: Math.min(...xs) - 34, y: Math.min(...ys) - 20, w: Math.max(...xs) - Math.min(...xs) + 68, h: Math.max(...ys) - Math.min(...ys) + 48 };
+    const ys = G.flatMap((g) => [g.y - halfH(g) - (g.site ? 72 : 38), g.y + halfH(g) + (g.site ? 18 : 0)]).concat(hubs.flatMap((h) => [h.y - 30, h.y + 40]));
+    S.vb = { x: Math.min(...xs) - 34, y: Math.min(...ys) - 20, w: Math.max(...xs) - Math.min(...xs) + 68, h: Math.max(...ys) - Math.min(...ys) + (inPanels() ? 84 : 48) };      // Panels: room for the line of help below
   }
   savePos();
 }
@@ -895,6 +988,11 @@ function render() {
   out += zones[1];
   Object.values(S.groups).forEach((c) => {
     if (!inPick(c.id)) return;
+    if (c.hw && titleLines(c) > 1) {      // a narrow box: address and name one above the other
+      const name = shortName(c), fit = Math.max(12, Math.floor(2 * c.hw / 7.9)), y = c.y - c.hh;
+      out += `<text x="${c.x.toFixed(1)}" text-anchor="middle" font-size="13" font-weight="600" fill="#8296b0" stroke="#0b111a" stroke-width="5" paint-order="stroke" font-family="JetBrains Mono, monospace"><title>${esc(c.label)}</title><tspan x="${c.x.toFixed(1)}" y="${(y - 22).toFixed(1)}">${esc(c.id)}</tspan><tspan x="${c.x.toFixed(1)}" y="${(y - 7).toFixed(1)}">${esc(name.length > fit ? name.slice(0, fit - 1) + '…' : name)}</tspan></text>`;
+      return;
+    }
     out += `<text x="${c.x.toFixed(1)}" y="${(c.y - (c.internet ? c.Rm * 1.35 : halfH(c)) - 8).toFixed(1)}" text-anchor="middle" font-size="13" font-weight="600" fill="${c.internet ? '#a3c2f0' : '#8296b0'}" stroke="#0b111a" stroke-width="5" paint-order="stroke" font-family="JetBrains Mono, monospace">${esc(c.internet ? NOX.t('graph.internet') : (S.outlined.has(c.site) ? c.id + ' · ' + shortName(c) : c.label))}</text>`;
   });
   const svg = $('svg');
@@ -1081,10 +1179,33 @@ async function openRouterMenu(rid, x, y) {
   $('menuModel').focus();
 }
 
+// right click on "Unusual": everything unusual in all networks is normal. It cannot be undone, so it asks once more.
+function openUnusualMenu() {
+  const esc = NOX.esc, t = NOX.t, m = $('menu'), n = (S.data.baseline || {}).new || 0, finds = S.data.nodes.filter((x) => x.finds && !x.agg).map((x) => x.ip), until = S.data.now;
+  const nets = new Set(S.data.nodes.filter((x) => x.unusual || x.finds).map((x) => x.g)).size, count = t('menu.everything_count', { n, f: finds.length, g: nets });
+  S.menu = 'unusual'; $('tip').hidden = true;
+  m.innerHTML = `<div class="mh">${esc(t('graph.unusual'))}<small>${esc(count)}</small></div>` +
+    (n || finds.length ? `<div class="mi" data-act="everything">${esc(t('menu.everything_normal'))}<small>${esc(t('menu.everything_hint'))}</small></div>` : `<div class="mi">${esc(t('graph.no_unusual'))}</div>`);
+  m.hidden = false;
+  const rc = $('canvas').getBoundingClientRect(), b = $('onlyNew').getBoundingClientRect();
+  m.style.left = Math.max(8, Math.min(b.left - rc.left, rc.width - 280)) + 'px'; m.style.top = '8px';
+  let sure = false;
+  m.onclick = async (ev) => {
+    const it = ev.target.closest('[data-act]'); if (!it) return;
+    ev.stopPropagation();      // the text under the mouse is replaced: that is not a click beside the menu
+    if (!sure) { sure = true; it.innerHTML = `<b>${esc(t('menu.everything_sure'))}</b><small>${esc(t('menu.everything_hint'))}</small>`; return; }
+    m.onclick = null; it.textContent = '…';
+    try { await NOX.post('/api/normal', { until, hosts: finds }); } catch (e) { alertLine(e.message); }
+    closeMenu(); load();
+  };
+}
 function openGroupMenu(gid, x, y) {
   const esc = NOX.esc, t = NOX.t, m = $('menu'), isPrim = S.data.primary === gid;
+  // exactly the hosts that are marked now: what turns up while the menu is open is not waved through
+  const odd = S.data.nodes.filter((n) => n.g === gid && !n.agg && (n.unusual || n.finds)), who = odd.slice(0, 6).map(short).join(', ') + (odd.length > 6 ? ' +' + (odd.length - 6) : '');
   S.menu = 'group:' + gid; $('tip').hidden = true;
   m.innerHTML = `<div class="mh">${esc(groupLabel(gid))}<small>${esc(gid)}</small></div>` +
+    (odd.length ? `<div class="mi" data-act="allNormal">${esc(t('menu.all_normal', { n: odd.length }))}<small>${esc(who)}</small><small>${esc(t('menu.all_normal_hint'))}</small></div>` : '') +
     (gid === 'net' ? '' : `<div class="mi${isPrim ? ' on' : ''}" data-act="primary">${isPrim ? '✓ ' : ''}${esc(t('menu.primary'))}<small>${esc(t('menu.primary_hint'))}</small></div>`) +
     `<div class="mi" data-act="auto">${esc(t('menu.primary_auto'))}</div>` +
     `<div class="mi" data-act="zoom">${esc(t('menu.zoom_group'))}</div>`;
@@ -1095,6 +1216,11 @@ function openGroupMenu(gid, x, y) {
   m.onclick = async (ev) => {
     const it = ev.target.closest('[data-act]'); if (!it) return;
     if (it.dataset.act === 'zoom') { closeMenu(); pickGroup(gid); return; }
+    if (it.dataset.act === 'allNormal') {
+      m.onclick = null; it.textContent = '…';
+      try { for (const n of odd) await NOX.post('/api/hosts/' + encodeURIComponent(n.ip), { normal: true, dismiss_findings: true }); } catch (e) { alertLine(e.message); }
+      closeMenu(); load(); return;
+    }
     try { await NOX.post('/api/settings/primary', { group: it.dataset.act === 'primary' ? gid : '' }); } catch (e) { alertLine(e.message); }
     closeMenu(); load();
   };
@@ -1124,7 +1250,7 @@ function siteAreas() {
     S.outlined.add(site);
     const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]), y0 = Math.min(...ys), top = P.filter((p) => p[1] < y0 + 1), tx = (Math.min(...top.map((p) => p[0])) + Math.max(...top.map((p) => p[0]))) / 2;
     S.siteBox[site] = { x: Math.min(...xs) - 20, y: y0 - 40, w: Math.max(...xs) - Math.min(...xs) + 40, h: Math.max(...ys) - y0 + 60 };
-    out += `<path d="M${P.map((p) => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L')}Z" fill="#8fa6d8" fill-opacity="0.035" stroke="#8fa6d8" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="10 7" stroke-linejoin="round" pointer-events="none"/>` +
+    out += (inPanels() ? `<rect x="${Math.min(...xs).toFixed(1)}" y="${y0.toFixed(1)}" width="${(Math.max(...xs) - Math.min(...xs)).toFixed(1)}" height="${(Math.max(...ys) - y0).toFixed(1)}" rx="24"` : `<path d="M${P.map((p) => p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('L')}Z"`) + ` fill="#8fa6d8" fill-opacity="0.035" stroke="#8fa6d8" stroke-opacity="0.65" stroke-width="1.6" stroke-dasharray="10 7" stroke-linejoin="round" pointer-events="none"/>` +
       `<text data-site="${NOX.esc(site)}" x="${tx.toFixed(1)}" y="${(y0 - 9).toFixed(1)}" text-anchor="middle" font-size="${size.toFixed(1)}" font-weight="700" fill="#c3d2f2" stroke="#0b111a" stroke-width="5" paint-order="stroke" style="cursor:pointer">${NOX.esc(site)}</text>`;
   });
   return out;
@@ -1420,6 +1546,7 @@ function zoomAt(p, factor) {
   const v = curVB(), w = v.w * factor, h = v.h * factor;
   setView({ x: p.x - (p.x - v.x) * factor, y: p.y - (p.y - v.y) * factor, w, h });
 }
+function pickArea(on) { S.picking = on; $('areaZoom').setAttribute('aria-pressed', on ? 'true' : 'false'); $('areaZoom').classList.toggle('on', on); $('svg').style.cursor = on ? 'crosshair' : ''; }
 function bindZoom() {
   const svg = $('svg');
   svg.addEventListener('wheel', (ev) => {
@@ -1427,9 +1554,10 @@ function bindZoom() {
     zoomAt(svgPoint(ev), ev.deltaY > 0 ? 1.18 : 1 / 1.18);
   }, { passive: false });
   svg.addEventListener('mousedown', (ev) => {
-    if (ev.button !== 0 || ev.target.closest('[data-ip]')) return;
+    const area = ev.shiftKey || S.picking;
+    if (ev.button !== 0 || (!area && ev.target.closest('[data-ip]'))) return;
     const p = svgPoint(ev);
-    S.drag = ev.shiftKey ? { sel: { x0: p.x, y0: p.y, x1: p.x, y1: p.y } } : { pan: { x: ev.clientX, y: ev.clientY, v: Object.assign({}, curVB()) }, moved: false };
+    S.drag = area ? { sel: { x0: p.x, y0: p.y, x1: p.x, y1: p.y } } : { pan: { x: ev.clientX, y: ev.clientY, v: Object.assign({}, curVB()) }, moved: false };
     ev.preventDefault();
   });
   window.addEventListener('mousemove', (ev) => {
@@ -1448,9 +1576,13 @@ function bindZoom() {
       const r = d.sel, w = Math.abs(r.x1 - r.x0), h = Math.abs(r.y1 - r.y0);
       if (w > 20 && h > 20) setView({ x: Math.min(r.x0, r.x1), y: Math.min(r.y0, r.y1), w, h }); else render();
     }
+    if (d.sel) { S.noClick = true; setTimeout(() => { S.noClick = false; }, 0); pickArea(false); }      // the click that ends it opens nothing
     if (d.moved) S.justPanned = true;
     unhold();
   });
+  svg.addEventListener('click', (ev) => { if (S.noClick) { ev.preventDefault(); ev.stopPropagation(); } }, true);
+  $('areaZoom').onclick = () => pickArea(!S.picking);
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && (S.picking || (S.drag && S.drag.sel))) { S.drag = null; pickArea(false); render(); } });
   svg.addEventListener('click', (ev) => {     // the name of a site zooms to it
     const t = ev.target.closest('[data-site]'), b = t && S.siteBox[t.dataset.site]; if (b) setView(b);
   });
@@ -1530,6 +1662,7 @@ function bind() {
   $('byState').onchange = () => { S.by = $('byState').value; try { localStorage.setItem('aunox.bystate', S.by); } catch (e) { /* optional */ } fresh(); prepare(true); renderFilters(); render(); };
   $('showMon').onclick = () => { S.showMon = !S.showMon; try { localStorage.setItem('aunox.mon', S.showMon ? '1' : ''); } catch (e) { /* optional */ } renderFilters(); render(); };
   $('onlyAtt').onclick = () => { S.onlyAtt = !S.onlyAtt; renderFilters(); render(); };
+  $('onlyNew').oncontextmenu = (ev) => { ev.preventDefault(); if (S.data) openUnusualMenu(); };
   $('onlyNew').onclick = () => { S.onlyNew = !S.onlyNew; renderFilters(); render(); };
   $('routed').onclick = () => {
     S.routed = !S.routed;
@@ -1555,7 +1688,7 @@ function bind() {
     const f = JSON.parse(localStorage.getItem('aunox.filters') || '{}'); S.hideCats = new Set(f.cats || []); S.hideWebInet = !!f.webInet;
   } catch (e) { /* optional */ }
   loadPos(); bind(); bindZoom();
-  await load(Object.keys(S.gpos).length === 0);
+  await load(Object.keys(S.routed ? S.gposR : S.gpos).length === 0);
   connect();
   setInterval(() => { if (!document.hidden) schedule(0); }, 30000);   // safety refresh if the live stream is cut
 })();

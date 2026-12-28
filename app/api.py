@@ -269,6 +269,22 @@ def create_app(state) -> FastAPI:
         return {"ok": True, "ip": ip, "name": (d.get("hosts") or {}).get(ip, ""), "role": state.settings.role(ip),
                 "ignored": ip in d["flows"]["ignore_hosts"], "dismissed": dismissed, "normal": normal}
 
+    @app.post("/api/normal")
+    async def all_normal(request: Request):
+        """Right-click on "Unusual": all new behaviour seen so far is normal, in every network. `hosts` are the ones
+        whose log findings were on the screen; they are dismissed."""
+        body = await request.json()
+        now, hosts = int(time.time()), body.get("hosts") or []
+        try:
+            until = min(now, int(body.get("until") or now))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "until is a time in seconds")
+        if not isinstance(hosts, list) or len(hosts) > 5000:
+            raise HTTPException(400, "hosts is a list of addresses")
+        n = state.engine.baseline.confirm_all(now, until)
+        state.engine.baseline.flush(now)
+        return {"ok": True, "normal": n, "dismissed": sum(state.engine.findings.dismiss(now, ip=str(ip)) for ip in hosts)}
+
     @app.get("/api/host/{ip}")
     async def host(ip: str, window: int = 480):
         if not is_node(ip):

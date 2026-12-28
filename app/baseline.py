@@ -102,6 +102,16 @@ class Baseline:
                 n += 1
         return n
 
+    def confirm_all(self, now: int, until: int) -> int:
+        """Mark all new behaviour as normal that was first seen up to `until`: what came later has not been looked at."""
+        n = 0
+        for k, r in self.rows.items():
+            if r[0] <= until and self.is_new(k, now):
+                r[5] = 1
+                self.dirty.add(k)
+                n += 1
+        return n
+
     def flush(self, now: int) -> None:
         if self.dirty:
             rows = [(*k, *self.rows[k]) for k in self.dirty if k in self.rows]

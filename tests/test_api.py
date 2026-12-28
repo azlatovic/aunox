@@ -1,3 +1,4 @@
+import time
 from fastapi.testclient import TestClient
 
 from app.api import create_app
@@ -75,6 +76,22 @@ def test_host_actions(tmp_path):
     assert r == {"ok": True, "ip": "10.1.1.30", "name": "", "role": "", "ignored": False, "dismissed": 0, "normal": 0}
     assert c.get("/api/graph?window=30&inet=net16").status_code == 200
     assert c.get("/api/graph?window=30&inet=all").status_code == 400
+
+
+def test_everything_unusual_becomes_normal_but_not_what_came_later(tmp_path):
+    st, c = make(tmp_path)
+    c.post("/api/setup", json={"password": "long-enough-pw"})
+    bl, now, day = st.engine.baseline, int(time.time()), 86400
+    bl.since = now - 30 * day
+    row = lambda first: [first, now, 1, now // day, 5, 0]
+    bl.rows = {("10.1.1.5", "10.1.1.6", 22): row(now - 600), ("10.1.2.5", "INTERNET", 443): row(now - 300),
+               ("10.1.1.7", "10.1.1.6", 3389): row(now - 5), ("10.1.1.8", "10.1.1.6", 80): row(now - 29 * day)}
+    assert bl.status(now)["new"] == 3
+    assert c.post("/api/normal", json={"until": "x"}).status_code == 400
+    assert c.post("/api/normal", json={"until": now - 60, "hosts": ["10.1.1.5"]}).json() == {"ok": True, "normal": 2, "dismissed": 0}
+    assert bl.status(now)["new"] == 1 and bl.is_new(("10.1.1.7", "10.1.1.6", 3389), now)
+    saved = bl.db.execute("SELECT count(*) FROM baseline").fetchone()[0]
+    assert saved == 2
 
 
 def test_the_key_for_alarms_stays_secret(tmp_path):
