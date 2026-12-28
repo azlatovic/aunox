@@ -59,8 +59,16 @@ const halfW = (g) => g.hw || g.R, halfH = (g) => g.hh || g.R;
 // Panels: everything is a rectangle, a network with its title above it, a router with its name, a site with all it holds
 const inPanels = () => S.by === 'panels';
 const titleLines = (g) => (g.internet || (g.id + ' · ' + shortName(g)).length * 7.9 + 8 <= 2 * g.hw || shortName(g) === g.id ? 1 : 2);
+const titleHalf = (g) => (titleLines(g) > 1 ? Math.max(g.id.length, Math.min(shortName(g).length, 2 * g.hw / 7.9)) : (g.id + (shortName(g) === g.id ? '' : ' · ' + shortName(g))).length) * 3.95;
+// the cloud round the rows of the Internet: how many bumps it has and how far they stand out
+const ARC = 0.6, OUT = ARC - Math.sqrt(ARC * ARC - 0.25);
+function bumps(g) {
+  const n = Math.max(3, Math.min(6, Math.round(g.hw / 95))), m = g.hh > 130 ? 2 : 1, wide = Array.from({ length: n }, (_, i) => 1 + 0.35 * Math.sin((i + 0.5) / n * Math.PI) + (i % 2 ? 0.12 : 0)), all = wide.reduce((t, v) => t + v, 0);
+  return { m, wide: wide.map((v) => v / all * 2 * g.hw), top: Math.max(...wide) / all * 2 * g.hw * OUT, side: 2 * g.hh / m * OUT };
+}
 function boxOf(g) {
-  if (g.internet) return { x0: g.x - g.R * 1.1, x1: g.x + g.R * 1.15, y0: g.y - g.R * 1.05 - 20, y1: g.y + g.Rm * 1.05 + 6 };
+  if (g.internet && g.hw) { const b = bumps(g); return { x0: g.x - g.hw - b.side, x1: g.x + g.hw + b.side, y0: g.y - g.hh - b.top - 26, y1: g.y + g.hh + 4 }; }
+  if (g.internet) { const k = g.Rm * 1.05; return { x0: g.x - k * 1.71, x1: g.x + k * 1.57, y0: g.y - k * 1.29 - 24, y1: g.y + k + 4 }; }      // as wide as cloudPath draws it
   if (g.hub) return { x0: g.x - 40, x1: g.x + 40, y0: g.y - 24, y1: g.y + 42 };
   return { x0: g.x - g.hw, x1: g.x + g.hw, y0: g.y - g.hh - (titleLines(g) > 1 ? 36 : 22), y1: g.y + g.hh };
 }
@@ -84,7 +92,14 @@ function between(a, b) {      // free room between two networks, negative when t
 const holds = (g, x, y, more) => (g.hw ? Math.abs(x - g.x) < g.hw + more && Math.abs(y - g.y) < g.hh + more : Math.hypot(x - g.x, y - g.y) < g.R + more);
 function rim(g, o) {          // where a line from its middle to o leaves it
   const dx = o.x - g.x, dy = o.y - g.y;
-  if (g.hw) { const k = Math.min(g.hw / (Math.abs(dx) || 1e-6), g.hh / (Math.abs(dy) || 1e-6)); return { x: g.x + dx * k, y: g.y + dy * k }; }
+  if (g.hw) {
+    const b = g.internet ? bumps(g) : { side: 0, top: 0 }, w = g.hw + b.side * 0.75, h = g.hh + (dy < 0 ? b.top * 0.6 : 0);
+    const k = Math.min(w / (Math.abs(dx) || 1e-6), h / (Math.abs(dy) || 1e-6)), p = { x: g.x + dx * k, y: g.y + dy * k };
+    if (!g.internet && p.y < g.y - g.hh + 1) {      // at the top: beside the title, not on it
+      const free = Math.min(g.hw, titleHalf(g) + 14); if (Math.abs(p.x - g.x) < free) p.x = g.x + (dx < 0 ? -free : free);
+    }
+    return p;
+  }
   const d = Math.hypot(dx, dy) || 1, q = g.internet ? g.Rm * 1.05 : g.R; return { x: g.x + dx / d * q, y: g.y + dy / d * q };
 }
 
@@ -113,7 +128,7 @@ function outlinePts(ms) {    // the points an outline has to go round: networks 
 }
 function unitShape(u) {
   if (inPanels()) { const b = unitBox(u); return DIRS.map(([c, d]) => Math.max(b.x0 * c, b.x1 * c) + Math.max(b.y0 * d, b.y1 * d)); }
-  if (!u.site) { const g = u.ms[0]; return DIRS.map(([c, d]) => g.x * c + g.y * d + g.R); }
+  if (!u.site) { const g = u.ms[0], k = g.Rm * 1.05; return DIRS.map(([c, d]) => g.x * c + g.y * d + (g.internet ? Math.hypot(c * k * 1.71, d * k * 1.3) : g.R)); }
   const pts = outlinePts(u.ms), xs = pts.map((p) => p[0]), top = Math.min(...pts.map((p) => p[1])), mid = (Math.min(...xs) + Math.max(...xs)) / 2;
   pts.push([mid - u.site.length * 5, top - 26], [mid + u.site.length * 5, top - 26]);      // the name of the site above it
   return DIRS.map(([c, d]) => Math.max(...pts.map(([x, y]) => x * c + y * d)));
@@ -502,12 +517,12 @@ function shrinkGroups(G, full) {
   if (full) { S.bigSince = {}; return; }
   const now = Date.now(), pos = (S.routed && routing()) ? S.gposR : S.gpos;
   G.forEach((g) => {
-    if (g.hw ? g.hw * g.hh <= g.plan.hw * g.plan.hh * 1.3 : g.R <= g.Rneed * 1.3) { delete S.bigSince[g.id]; return; }
+    if (g.hw ? g.hw * g.hh <= g.need.hw * g.need.hh * 1.3 : g.R <= g.Rneed * 1.3) { delete S.bigSince[g.id]; return; }
     S.bigSince[g.id] = S.bigSince[g.id] || now;
     if (held() || now - S.bigSince[g.id] < SHRINK_AFTER_MS) return;
     if (g.hw) {      // a box: its hosts stand from the top left, so only the empty edge goes
-      g.x -= g.hw - g.plan.hw; g.y -= g.hh - g.plan.hh; pos[g.id] = { x: g.x, y: g.y };
-      g.hw = g.plan.hw; g.hh = g.plan.hh; g.R = g.Rneed; S.gB[g.id] = [g.hw, g.hh]; S.gR[g.id] = g.R; S.gLaid[g.id] = g.R; delete S.bigSince[g.id]; return;
+      g.x -= g.hw - g.need.hw; g.y -= g.hh - g.need.hh; pos[g.id] = { x: g.x, y: g.y };
+      g.hw = g.need.hw; g.hh = g.need.hh; g.R = g.Rneed; S.gB[g.id] = [g.hw, g.hh]; S.gR[g.id] = g.R; S.gLaid[g.id] = g.R; delete S.bigSince[g.id]; return;
     }
     const oldR = g.R, oldRm = g.Rm;
     g.R = g.Rneed; g.Rm = g.internet ? g.R / 1.4 : g.R;
@@ -591,21 +606,22 @@ function planPanels(g, ms) {
   const top = 26, PAD = 5, SP = 6;
   parts.forEach((q) => {
     q.id = g.id + '|' + q.k + (q.name || ''); q.dense = q.list.length > CELLS;
-    q.list.concat(q.head || []).forEach((n) => { n.panel = q.dense ? 5 : q.k === 'n' || q.k === 'h' ? 6 : 7; n.dense = q.dense; });
+    const isIp = (n) => short(n).startsWith('..'), said = q.dense ? q.list.filter((n) => !isIp(n)) : [], keep = said.length <= CELLS ? said : [];
+    q.list.concat(q.head || []).forEach((n) => { n.dense = q.dense && !keep.includes(n) && n !== q.head; n.panel = n.dense ? 5 : q.k === 'n' || q.k === 'h' ? 6 : 7; });
     // names need wide cells and addresses narrow ones, so among the normal ones each kind has rows of its own
-    const isIp = (n) => short(n).startsWith('..'), kinds = q.dense || q.k !== 'n' ? [q.list] : [q.list.filter((n) => !isIp(n)), q.list.filter(isIp)];
-    q.big = Math.max(...q.list.map(rad)); q.ch = q.dense ? 2 * q.big + 7 : 2 * q.big + (q.k === 'a' ? 46 : 19);      // a serious attacker wears two rings above its name
+    const kinds = q.dense ? [keep, q.list.filter((n) => !keep.includes(n))] : q.k !== 'n' ? [q.list] : [q.list.filter((n) => !isIp(n)), q.list.filter(isIp)];
     q.subs = kinds.map((list, i) => {
       if (!list.length) return null;
-      const c = cellsOf(q.id + '|' + i, list);
-      return { list, at: c.at, n: c.n, cw: q.dense ? 2 * q.big + 7 : Math.max(2 * q.big + (q.k === 'a' ? 30 : 12), ...list.map((n) => short(n).length * 6.3 + 10)) };
+      const c = cellsOf(q.id + '|' + i, list), big = Math.max(...list.map(rad)), tight = list[0].dense;
+      return { list, at: c.at, n: c.n, big, ch: tight ? 2 * big + 7 : 2 * big + (q.k === 'a' ? 46 : 19),      // a serious attacker wears two rings above its name
+        cw: tight ? 2 * big + 7 : Math.max(2 * big + (q.k === 'a' ? 30 : 12), ...list.map((n) => short(n).length * 6.3 + 10)) };
     }).filter(Boolean);
-    q.cw = Math.max(...q.subs.map((t) => t.cw)); q.cells = q.subs.reduce((t, u) => t + u.n * u.cw, 0);
+    q.cw = Math.max(...q.subs.map((t) => t.cw)); q.cells = q.subs.reduce((t, u) => t + u.n * u.cw, 0); q.ch = Math.max(...q.subs.map((t) => t.ch));
     const title = q.k === 'h' ? (q.name.length + 20) * 6.4 + 40 : 84;
     q.min = Math.max(title, q.cw + 2 * PAD);
   });
-  const inner = (u, w) => Math.max(1, Math.floor((w - 2 * PAD + 0.01) / u.cw)), rows = (q, w) => q.subs.reduce((t, u) => t + Math.ceil(u.n / inner(u, w)), 0);
-  const high = (q, w) => top + rows(q, w) * q.ch + 4;
+  const inner = (u, w) => Math.max(1, Math.floor((w - 2 * PAD + 0.01) / u.cw));
+  const high = (q, w) => top + q.subs.reduce((t, u) => t + Math.ceil(u.n / inner(u, w)) * u.ch, 0) + 4;
   const lines = (W) => {      // rows of panels; the last ones of a row share what is left of the width
     const out = []; let i = 0, H = SP;
     const natural = (q) => (q.k === 'n' ? W : Math.max(q.min, Math.min(W, Math.min(q.cells, Math.max(2 * q.cw, Math.sqrt(q.cells * q.ch * 2.6))) + 2 * PAD)));
@@ -628,11 +644,11 @@ function planPanels(g, ms) {
   lines(W).out.forEach(({ h, qs }) => {
     let x = SP;
     qs.forEach(({ q, w }) => {
-      let line = 0;
+      let down = y + top;
       q.subs.forEach((u) => {
         const cols = inner(u, w), step = Math.min(u.cw * 1.25, (w - 2 * PAD) / cols);      // a few hosts in a wide panel stay together
-        u.list.forEach((n) => { const c = u.at[n.ip]; p.at[n.ip] = { x: x + PAD + (c % cols + 0.5) * step, y: y + top + (line + Math.floor(c / cols)) * q.ch + q.big + (q.k === 'a' ? 14 : 2) }; });
-        line += Math.ceil(u.n / cols);
+        u.list.forEach((n) => { const c = u.at[n.ip]; p.at[n.ip] = { x: x + PAD + (c % cols + 0.5) * step, y: down + Math.floor(c / cols) * u.ch + u.big + (q.k === 'a' ? 14 : 2) }; });
+        down += Math.ceil(u.n / cols) * u.ch;
       });
       if (q.head) p.at[q.head.ip] = { x: x + 20, y: y + 16 };
       p.zones.push({ k: q.k, x, y, w, h, ips: q.list.map((n) => n.ip), name: q.name, head: q.head });
@@ -642,6 +658,31 @@ function planPanels(g, ms) {
   });
   p.hw = W / 2 + SP; p.hh = y / 2; p.R = Math.sqrt(p.hw * p.hh);
   return p;
+}
+// Panels: the hosts of the Internet stand in rows too, each column as wide as its longest name, and the
+// cloud is drawn round them; cloud services have rows of their own above.
+function planInternet(g, ms) {
+  const ts = ms.filter((n) => n.m365).sort((a, b) => a.name.localeCompare(b.name)), list = ms.filter((n) => !n.m365);
+  list.forEach((n) => { n.panel = 7; });
+  const c = cellsOf(g.id, list), big = Math.max(7, ...list.map(rad)), ch = 2 * big + 22, was = S.cols[g.id];
+  const tw = Math.max(100, ...ts.map((n) => label(n).length * 6.7 + 16)), row = TEN_ROW + 6;
+  const text = (n) => (n.agg ? NOX.t('graph.inet_other') : label(n)).length + (n.signers ? 5 : 0);
+  const build = (cols) => {
+    const w = Array(cols).fill(0); list.forEach((n) => { const i = c.at[n.ip] % cols; w[i] = Math.max(w[i], 2 * rad(n) + 14, Math.ceil((text(n) * 6.5 + 14) / 10) * 10); });
+    if (was && was.cols === cols) was.w.forEach((v, i) => { w[i] = Math.max(w[i], v); });      // columns do not get narrower again: everything beside them would move
+    const W = Math.max(w.reduce((t, v) => t + v, 0), ts.length ? tw : 0), per = Math.max(1, Math.floor(W / tw)), top = Math.ceil(ts.length / per) * row, H = top + Math.ceil(c.n / cols) * ch;
+    const hw = Math.max(110, W / 2 + 4), hh = Math.max(45, H / 2 + 8);
+    return { cols, w, W, per, top, H, hw, hh, k: (hw + 45) * (hh + 45) * (1 + 0.25 * Math.abs(Math.log(hw / hh / 1.5))) };
+  };
+  let p = null; for (let i = 1; i <= Math.max(1, c.n); i++) { const q = build(i); if (!p || q.k < p.k) p = q; }
+  if (was) { const q = build(was.cols); if (q.k < p.k * 1.25) p = q; }
+  S.cols[g.id] = { cols: p.cols, w: p.w };
+  return Object.assign(p, { ts, tw, row, list, at: c.at, ch, big, R: Math.sqrt(p.hw * p.hh) });
+}
+function placeInternet(g) {
+  const p = g.net, cx = g.x - g.hw + p.hw, y0 = g.y - g.hh + p.hh - p.H / 2, x0 = cx - p.w.reduce((t, v) => t + v, 0) / 2;
+  p.ts.forEach((n, i) => { const line = Math.floor(i / p.per), inRow = Math.min(p.per, p.ts.length - line * p.per); n.x = cx + (i % p.per - (inRow - 1) / 2) * p.tw; n.y = y0 + line * p.row + 16; });
+  p.list.forEach((n) => { const i = p.at[n.ip], col = i % p.cols; n.x = x0 + p.w.slice(0, col).reduce((t, v) => t + v, 0) + p.w[col] / 2; n.y = y0 + p.top + Math.floor(i / p.cols) * p.ch + p.big + 2; });
 }
 // the middle and the radius of the smallest circle round all of these
 function around(C) {
@@ -803,17 +844,17 @@ function prepare(full) {
     const ms = d.nodes.filter((n) => n.g === g.id); ms.forEach((n) => { n.pub = !!g.internet; });
     g.plan = planStates(g, ms);
     g.R = g.plan ? g.plan.R : Math.max(40, roomFor(ms, 22)) * (g.internet ? 1.4 : 1);
-    if (ms.some((n) => n.m365)) g.R += tenantRows(g, ms).rows * TEN_ROW * 0.7;
+    if (g.internet && inPanels()) { g.net = planInternet(g, ms); g.R = g.net.R; } else if (ms.some((n) => n.m365)) g.R += tenantRows(g, ms).rows * TEN_ROW * 0.7;
     g.Rneed = g.R;
     if (!full && S.gR && S.gR[g.id]) g.R = Math.max(g.R, S.gR[g.id]);
     // the Internet cloud is wider than the circle its hosts sit in: keep other groups clear of it
     g.Rm = g.internet ? g.R / 1.4 : g.R;
   });
   G.forEach((g) => {      // boxes keep the size they have had, like circles
-    if (!g.plan || !g.plan.box) return;
-    const was = (!full && S.gB[g.id]) || [0, 0]; g.hw = Math.max(g.plan.hw, was[0]); g.hh = Math.max(g.plan.hh, was[1]);
+    g.need = g.net || (g.plan && g.plan.box && g.plan); if (!g.need) return;
+    const was = (!full && S.gB[g.id]) || [0, 0]; g.hw = Math.max(g.need.hw, was[0]); g.hh = Math.max(g.need.hh, was[1]);
     if (was[0]) { g.dx = g.hw - was[0]; g.dy = g.hh - was[1]; }      // grows to the right and down: its hosts stay where they are
-    g.Rneed = Math.sqrt(g.plan.hw * g.plan.hh); g.R = g.Rm = Math.sqrt(g.hw * g.hh);
+    g.Rneed = Math.sqrt(g.need.hw * g.need.hh); g.R = g.Rm = Math.sqrt(g.hw * g.hh);
   });
   S.gB = {}; G.forEach((g) => { if (g.hw) S.gB[g.id] = [g.hw, g.hh]; });
   S.gR = {}; G.forEach((g) => { S.gR[g.id] = g.R; });
@@ -843,6 +884,7 @@ function prepare(full) {
     const key = ms.filter((n) => hvKey(n)).map((n) => n.ip + '>' + hvKey(n)).sort().join(',');
     const changed = S.hvKeys[g.id] !== undefined && S.hvKeys[g.id] !== key;   // a hypervisor was marked: re-arrange this network
     S.hvKeys[g.id] = key;
+    if (g.net) { placeInternet(g); return; }
     (g.plan ? layoutStates : ms.some((n) => n.m365) ? layoutInternet : layoutMembers)(g, ms, d.edges, full || changed);
   });
   S.shrunk = new Set();
@@ -850,8 +892,8 @@ function prepare(full) {
   placeHubs(G);
   if (G.length) {
     const hubs = S.routed ? Object.values(S.hubs) : [];
-    const xs = G.flatMap((g) => [g.x - halfW(g), g.x + halfW(g)]).concat(hubs.flatMap((h) => [h.x - 60, h.x + 60]));
-    const ys = G.flatMap((g) => [g.y - halfH(g) - (g.site ? 72 : 38), g.y + halfH(g) + (g.site ? 18 : 0)]).concat(hubs.flatMap((h) => [h.y - 30, h.y + 40]));
+    const xs = G.flatMap((g) => (g.internet ? [boxOf(g).x0, boxOf(g).x1] : [g.x - halfW(g), g.x + halfW(g)])).concat(hubs.flatMap((h) => [h.x - 60, h.x + 60]));
+    const ys = G.flatMap((g) => g.internet ? [boxOf(g).y0, boxOf(g).y1] : [g.y - halfH(g) - (g.site ? 72 : 38), g.y + halfH(g) + (g.site ? 18 : 0)]).concat(hubs.flatMap((h) => [h.y - 30, h.y + 40]));
     S.vb = { x: Math.min(...xs) - 34, y: Math.min(...ys) - 20, w: Math.max(...xs) - Math.min(...xs) + 68, h: Math.max(...ys) - Math.min(...ys) + (inPanels() ? 84 : 48) };      // Panels: room for the line of help below
   }
   savePos();
@@ -993,7 +1035,7 @@ function render() {
       out += `<text x="${c.x.toFixed(1)}" text-anchor="middle" font-size="13" font-weight="600" fill="#8296b0" stroke="#0b111a" stroke-width="5" paint-order="stroke" font-family="JetBrains Mono, monospace"><title>${esc(c.label)}</title><tspan x="${c.x.toFixed(1)}" y="${(y - 22).toFixed(1)}">${esc(c.id)}</tspan><tspan x="${c.x.toFixed(1)}" y="${(y - 7).toFixed(1)}">${esc(name.length > fit ? name.slice(0, fit - 1) + '…' : name)}</tspan></text>`;
       return;
     }
-    out += `<text x="${c.x.toFixed(1)}" y="${(c.y - (c.internet ? c.Rm * 1.35 : halfH(c)) - 8).toFixed(1)}" text-anchor="middle" font-size="13" font-weight="600" fill="${c.internet ? '#a3c2f0' : '#8296b0'}" stroke="#0b111a" stroke-width="5" paint-order="stroke" font-family="JetBrains Mono, monospace">${esc(c.internet ? NOX.t('graph.internet') : (S.outlined.has(c.site) ? c.id + ' · ' + shortName(c) : c.label))}</text>`;
+    out += `<text x="${c.x.toFixed(1)}" y="${(c.y - (c.internet ? (c.hw ? c.hh + bumps(c).top : c.Rm * 1.35) : halfH(c)) - 8).toFixed(1)}" text-anchor="middle" font-size="13" font-weight="600" fill="${c.internet ? '#a3c2f0' : '#8296b0'}" stroke="#0b111a" stroke-width="5" paint-order="stroke" font-family="JetBrains Mono, monospace">${esc(c.internet ? NOX.t('graph.internet') : (S.outlined.has(c.site) ? c.id + ' · ' + shortName(c) : c.label))}</text>`;
   });
   const svg = $('svg');
   const v = curVB();
@@ -1012,6 +1054,14 @@ function render() {
 
 // the Internet group is drawn as a cloud around its circle (the layout still uses the circle)
 function cloudPath(c) {
+  if (c.hw) {
+    const b = bumps(c), f = (v) => v.toFixed(1), h = 2 * c.hh / b.m; let x = c.x - c.hw, y = c.y + c.hh, d = `M${f(x)} ${f(y)}`;
+    const arc = (len) => `A${f(len * ARC)} ${f(len * ARC)} 0 0 1 ${f(x)} ${f(y)}`;
+    for (let i = 0; i < b.m; i++) { y -= h; d += arc(h); }
+    b.wide.forEach((w) => { x += w; d += arc(w); });
+    for (let i = 0; i < b.m; i++) { y += h; d += arc(h); }
+    return d + 'Z';
+  }
   const k = c.Rm * 1.05, P = (x, y) => `${(c.x + x * k).toFixed(1)},${(c.y + y * k).toFixed(1)}`, A = (r) => `${(r * k).toFixed(1)},${(r * k).toFixed(1)} 0 0 0`;
   return `M${P(-1.2, 1)} L${P(1.2, 1)} A${A(0.6)} ${P(1.35, 0)} A${A(0.9)} ${P(0.4, -1.05)} A${A(0.85)} ${P(-0.9, -0.7)} A${A(0.9)} ${P(-1.2, 1)} Z`;
 }
@@ -1104,12 +1154,21 @@ function routedLinks(E, rt, lit) {
     out += `<g opacity="${dim(!hr && !!segs[k].lit)}"><title>${esc(NOX.t('graph.path_unknown'))}</title><circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="9" fill="#0f1724" stroke="#8b9ab0" stroke-width="1.5" stroke-dasharray="3 2"/>` +
       `<text x="${p.x.toFixed(1)}" y="${(p.y + 4.5).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="600" fill="#b6c2d2">?</text></g>`;
   });
-  // gateways (diamonds on the rim) and routers (hexagons)
+  // gateways (diamonds on the rim) and routers (hexagons). In Panels things stand close together: the name of a gateway is
+  // written only where it covers nothing else, or while its traffic stands out; the tooltip always has it.
+  const taken = [], hit = (b) => taken.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
+  if (inPanels()) {
+    Object.values(S.groups).forEach((g) => { if (g.hw) taken.push([g.x - titleHalf(g), g.y - g.hh - 36, g.x + titleHalf(g), g.y - g.hh - 2]); });
+    Object.values(S.nodes).forEach((n) => { if (n.x == null) return; const w = n.dense ? rad(n) : Math.max(rad(n), short(n).length * 3.3); taken.push([n.x - w, n.y - rad(n), n.x + w, n.y + rad(n) + (n.dense ? 0 : 18)]); });
+    rt.routers.forEach((r) => { const h = S.hubs[r.id]; if (h) taken.push([h.x - 40, h.y - 24, h.x + 40, h.y + 42]); });
+    Object.values(gwUsed).forEach((p) => taken.push([p.x - 8, p.y - 8, p.x + 8, p.y + 8]));
+  }
   Object.entries(gwUsed).forEach(([k, p]) => {
     const gid = k.split('|')[0], gw = (rt.gateways || {})[gid] || {}, d = 8;
-    const name = gw.ip ? gw.name : (gid === 'net' ? 'NAT' : NOX.t('graph.gateway'));
+    const name = gw.ip ? gw.name : (gid === 'net' ? 'NAT' : NOX.t('graph.gateway')), b = [p.x - name.length * 3.2, p.y - d - 14, p.x + name.length * 3.2, p.y - d - 3];
+    const say = !inPanels() || gwOn.has(k) || !hit(b); if (say) taken.push(b);
     out += `<g opacity="${dim(gwOn.has(k))}"><title>${esc(NOX.t('graph.gateway') + ': ' + (gw.ip || name))}</title><path d="M${p.x} ${p.y - d} L${p.x + d} ${p.y} L${p.x} ${p.y + d} L${p.x - d} ${p.y} Z" fill="#0f1724" stroke="#a3c2f0" stroke-width="2"/>` +
-      `<text x="${p.x.toFixed(1)}" y="${(p.y - d - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="#a3c2f0" stroke="#0b111a" stroke-width="3" paint-order="stroke" font-family="JetBrains Mono, monospace">${esc(name)}</text></g>`;
+      (say ? `<text x="${p.x.toFixed(1)}" y="${(p.y - d - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" fill="#a3c2f0" stroke="#0b111a" stroke-width="3" paint-order="stroke" font-family="JetBrains Mono, monospace">${esc(name)}</text>` : '') + '</g>';
   });
   rt.routers.forEach((r) => { const h = S.hubs[r.id]; if (h) out += `<g opacity="${dim(on.has(r.id) || hr === r.id)}">${routerIcon(r, h)}</g>`; });
   return out;

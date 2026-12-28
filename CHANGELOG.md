@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.2 - 2026-12-28
+- The Internet cloud no longer reaches over the networks beside it and is no longer cut off at the edge (all views).
+- Panels: hosts on the Internet stand in rows with their full names, which no longer cover each other, and the cloud is drawn closely round them.
+- Panels: names of gateways are written only where they cover nothing else (or while you point at their traffic), and gateways no longer sit on the title of a network.
+- Panels: in a panel with more than 60 hosts, those with a name have rows of their own and show it.
+
 ## 0.11.1 - 2026-12-28
 - Right click on the "Unusual" button above the graph: "Mark everything unusual as normal", for all networks at once and also outside the chosen period. It shows how much that is and asks once more. What turned up after the picture was loaded stays unusual, and so do alarms of attacks.
 
