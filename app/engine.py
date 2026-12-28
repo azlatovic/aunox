@@ -130,7 +130,36 @@ class Engine:
         self._rules_ok = 0             # last time they ran to the end
         self._last_persist = now
         self._last_prune = 0
+        self.forget_scanned(now)
         store.add_event(now, "restart", "", "", "aunox started", {"version": _version()})
+
+    def forget_scanned(self, now: int) -> None:
+        """Once, after the update to 0.11.3: before, a refused connection or a lone ACK made a host, so a scan filled the
+        graph and "Unusual" with addresses where nobody is. What first turned up during a scan, between the scanner and
+        the scanned network, in at most five connections, is forgotten - not confirmed: if it was real it comes back."""
+        if self.store.meta_get("forgot_scanned", ""):
+            return
+        self.store.meta_set("forgot_scanned", str(now))
+        rows = hosts = 0
+        for a in self.store.load_alarms(now - 30 * 86400):
+            if a["rule"] not in SCAN_RULES or not self.s.is_internal(a["src"]):
+                continue
+            src, t0, t1 = a["src"], a["start"] - 120, a["last"] + 120
+            nets = {self.gid(t) for t in a["targets"] if self.s.is_internal(t)}
+            for k, r in list(self.baseline.rows.items()):
+                other = k[1] if k[0] == src else k[0] if k[1] == src else ""
+                if other and not r[5] and r[2] == 1 and r[4] <= 5 and t0 <= r[0] <= t1 and self.s.is_internal(other) and self.gid(other) in nets:
+                    self.baseline.forget(k)
+                    rows += 1
+            talks = {ip for k in self.baseline.rows for ip in k[:2]}
+            for ip, h in list(self.hosts.items()):
+                if ip != src and h["first_via"] == "NetFlow" and not h["mac"] and not h["name"] and t0 <= h["first_seen"] <= t1 \
+                        and ip not in talks and ip not in (self.s["hosts"] or {}) and self.gid(ip) in nets:
+                    del self.hosts[ip]
+                    self.store.delete_host(ip)
+                    hosts += 1
+        if rows or hosts:
+            self.store.add_event(now, "cleanup", "", "", f"Forgot {hosts} addresses and {rows} new behaviours left over from scans", {})
 
     # ---- notifications --------------------------------------------------
     def publish(self, kind: str, data: dict) -> None:
@@ -198,6 +227,16 @@ class Engine:
             return
         f = self.related.fold(f)
         key = (f.src, f.dst, f.port, f.proto)
+        if f.weak and f.probes + f.weak >= f.flows and not self.s["flows"].get("show_attempts", False):
+            # resets, lone ACKs and one-way packets go on only between those who are known to talk: a scanner gets
+            # them from a firewall for addresses where nobody is
+            if f.proto in ("TCP", "6"):
+                if key not in self.live and self.baseline.key(f.src, f.dst, f.port) not in self.baseline.rows:
+                    return
+            elif self.s.is_internal(f.dst) and not self.exists(f.dst):
+                if self.s.is_internal(f.src):
+                    self.touch_host(f.src, now, "NetFlow")
+                return
         # the same connection reported by two devices (a hypervisor and the router behind it) is counted once:
         # per minute, the device that saw most of it wins
         per = self.live_exp[key]
@@ -1063,6 +1102,8 @@ class Engine:
         bl = self.baseline if self.baseline.enabled() else None
         for s, d, port, conns, b, last in pairs:
             new = bool(bl and port >= 0 and bl.is_new(bl.key(s, d, port), now))
+            if (internal(s) and not self.exists(s)) or (internal(d) and not self.exists(d)):
+                continue                         # left over from a scan: nobody is there
             s, d = fold(s), fold(d)
             if s is None or d is None or s == d:
                 continue

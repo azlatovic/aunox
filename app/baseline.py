@@ -112,6 +112,12 @@ class Baseline:
                 n += 1
         return n
 
+    def forget(self, k: tuple) -> None:
+        if self.rows.pop(k, None) is not None:
+            self.dirty.discard(k)
+            with self.db:
+                self.db.execute("DELETE FROM baseline WHERE src = ? AND dst = ? AND port = ?", k)
+
     def flush(self, now: int) -> None:
         if self.dirty:
             rows = [(*k, *self.rows[k]) for k in self.dirty if k in self.rows]

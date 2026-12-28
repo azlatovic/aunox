@@ -27,6 +27,7 @@ class Flow:
     flows: int = 1
     probes: int = 0           # flows that look like connection attempts (TCP without ACK, tiny UDP/ICMP)
     exp: str = ""             # NetFlow exporter (the router that saw the flow): Graylog message source
+    weak: int = 0             # flows that do not prove that the other side exists (refused, a lone ACK, one-way UDP or ping)
 
 
 @dataclass(slots=True)
@@ -100,9 +101,13 @@ def flow_from_netflow(msg: dict, is_internal, ignore_ports: set[int], ignore_hos
         answer = False
     else:
         answer = bool(sport and dport and sport < dport and (dport >= 32768 or sport < 1024 <= dport))
+    if proto in ("TCP", "6") and _int(flags, -1) >= 0 and _int(flags) & 0x12 == 2:
+        answer = False                      # a SYN without ACK: whoever sent it is the client, whatever the ports
     if answer:
         src, dst, dport = dst, src, sport
-    return accept(Flow(src, dst, dport, proto, nbytes, 1, is_probe(proto, flags, nbytes, probe_max), exporter(msg)),
+    probe = is_probe(proto, flags, nbytes, probe_max)
+    return accept(Flow(src, dst, dport, proto, nbytes, 1, probe, exporter(msg),
+                       0 if probe else is_weak(proto, flags, nbytes, probe_max, answer)),
                   is_internal, ignore_ports, ignore_hosts, broadcasts)
 
 
@@ -126,10 +131,27 @@ def is_probe(proto: str, flags, nbytes: int, probe_max: int) -> int:
     unanswered SYN). Without TCP flags, or for UDP/ICMP: a very small flow."""
     if proto in ("TCP", "6") and flags is not None and str(flags).strip() != "":
         try:
-            return 0 if int(float(flags)) & 0x10 else 1
+            fl = int(float(flags))
+            return 0 if fl & 0x10 or fl % 16 == 4 else 1       # a reset alone is somebody's answer, not an attempt
         except (TypeError, ValueError):
             pass
     return 1 if nbytes <= probe_max else 0
+
+
+ONE_WAY_MAX = 5000      # bytes of UDP or ping to somebody who never said anything
+
+
+def is_weak(proto: str, flags, nbytes: int, probe_max: int, answer: bool) -> int:
+    """1 if the flow is no attempt, but no proof of a conversation either. TCP: only bare ACKs or a reset (a refused
+    connection, a firewall answering for nobody, the ACK ping of a scanner, a keepalive), in few bytes.
+    UDP/ICMP: not much, and not an answer. The Vector template has the same rule."""
+    if proto in ("TCP", "6"):
+        try:
+            fl = int(float(flags))
+        except (TypeError, ValueError):
+            return 0
+        return int(fl % 16 == 4 or fl & 0x1F == 0x10) if nbytes <= probe_max else 0
+    return int(not answer and nbytes <= ONE_WAY_MAX)
 
 
 def accept(f: Flow, is_internal, ignore_ports: set[int], ignore_hosts: set[str], broadcasts=frozenset()) -> Flow | None:
@@ -148,7 +170,7 @@ def flow_from_batch_item(item: dict) -> Flow | None:
     if not src or not dst:
         return None
     return Flow(src, dst, _int(item.get("port")), str(item.get("proto") or ""), _int(item.get("bytes")),
-                max(1, _int(item.get("flows"), 1)), _int(item.get("probes")), str(item.get("exp") or "")[:64])
+                max(1, _int(item.get("flows"), 1)), _int(item.get("probes")), str(item.get("exp") or "")[:64], _int(item.get("weak")))
 
 
 WIN_PREFIXES = ("winlogbeat_winlog_event_data_", "winlog_event_data_", "")      # Graylog Beats input with and without prefix, NXLog

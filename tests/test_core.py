@@ -1,4 +1,5 @@
 import gzip
+import time
 import json
 import struct
 import zlib
@@ -618,3 +619,71 @@ def test_a_quiet_machine_with_softflowd_is_never_taken_for_a_router(env):
         eng.add_flow(Flow(f"10.20.1.{i + 100}", f"10.20.1.{200 + i % 9}", 445, "TCP", 900, 1, 0, "10.20.1.13"), t + 60)
     eng.add_flow(Flow("10.20.1.13", "10.20.1.200", 445, "TCP", 900, 9, 0, "10.20.1.13"), t + 60)
     assert kind("10.20.1.13") == "router"
+
+
+def _nmap(ip, scanner="10.20.2.9", sport=40123):
+    """What `nmap -sn` and a few port probes leave in NetFlow for an address where a firewall answers and nobody lives."""
+    m = lambda a, b, sp, dp, proto, fl, by: {"nf_src_address": a, "nf_dst_address": b, "nf_src_port": sp, "nf_dst_port": dp, "nf_proto_name": proto, "nf_tcp_flags": fl, "nf_bytes": by}
+    return [m(scanner, ip, 0, 2048, "ICMP", 0, 28), m(scanner, ip, 0, 2048, "ICMP", 0, 560), m(scanner, ip, sport, 443, "TCP", 2, 44), m(scanner, ip, sport, 80, "TCP", 16, 40),
+            m(ip, scanner, 80, sport, "TCP", 4, 40), m(ip, scanner, 443, sport, "TCP", 20, 40), m(ip, scanner, 50001, sport, "TCP", 20, 40), m(scanner, ip, sport, 50001, "TCP", 2, 44),
+            m(scanner, ip, sport, 161, "UDP", 0, 60), m(scanner, ip, sport, 53, "UDP", 0, 700)]
+
+
+def _feed(s, eng, msgs, t):
+    from app.parse import flow_from_netflow
+    for m in msgs:
+        f = flow_from_netflow(m, s.is_internal, set(), set(), 300)
+        if f:
+            eng.add_flow(f, t)
+
+
+def test_nmap_sweep_draws_nobody_who_is_not_there(env):
+    s, st, eng = env
+    t = 1_700_000_000
+    eng.baseline.since = t - 30 * 86400                      # learning is over: everything new is unusual
+    _feed(s, eng, [{"nf_src_address": "10.20.2.9", "nf_dst_address": "10.20.1.7", "nf_src_port": 41000, "nf_dst_port": 22, "nf_proto_name": "TCP", "nf_tcp_flags": 27, "nf_bytes": 9000}], t)
+    for h in range(0, 255):
+        _feed(s, eng, _nmap(f"10.20.1.{h}"), t + 1)
+    eng.run_rules(t + 2)
+    eng.roll(t + 60)
+    g = eng.graph(30, now=t + 61)
+    assert {n["ip"] for n in g["nodes"]} == {"10.20.2.9", "10.20.1.7"}
+    a = next(n for n in g["nodes"] if n["ip"] == "10.20.2.9")
+    assert a["att_out"] > 0 and a["att_none"] > 190          # the alarm still knows the whole sweep
+    assert not any(x["src"] != "10.20.2.9" for x in g.get("alarms", eng.alarms.values()))      # nobody scans back
+    assert g["baseline"]["new"] <= 3 and not any(k[1] != "10.20.1.7" for k in eng.baseline.rows)
+
+
+def test_keepalive_and_one_way_udp_between_known_hosts_still_count(env):
+    s, st, eng = env
+    t = 1_700_000_000
+    m = {"nf_src_address": "10.20.2.9", "nf_dst_address": "10.20.1.7", "nf_src_port": 41000, "nf_dst_port": 5432, "nf_proto_name": "TCP", "nf_tcp_flags": 24, "nf_bytes": 9000}
+    _feed(s, eng, [m], t)
+    eng.roll(t + 60)
+    _feed(s, eng, [{**m, "nf_tcp_flags": 16, "nf_bytes": 52}, {**m, "nf_dst_port": 514, "nf_proto_name": "UDP", "nf_tcp_flags": 0, "nf_bytes": 900}], t + 61)
+    assert {k[2] for k in eng.live} == {5432, 514}
+    _feed(s, eng, [{**m, "nf_dst_address": "10.20.1.8", "nf_dst_port": 514, "nf_proto_name": "UDP", "nf_tcp_flags": 0, "nf_bytes": 900000}], t + 62)
+    assert eng.exists("10.20.1.8")                            # a real stream, though nothing comes back
+
+
+def test_leftovers_of_older_scans_are_forgotten_once(env):
+    s, st, eng = env
+    now = int(time.time())
+    bl = eng.baseline
+    bl.since = now - 30 * 86400
+    st.save_alarm({"rule": "horizontal_scan", "src": "10.20.2.9", "start": now - 3600, "last": now - 3000, "count": 255, "active": False,
+                   "targets": {f"10.20.1.{h}": 1 for h in range(1, 200)}, "detail": {}})
+    row = lambda first, conns=1: [first, first, 1, first // 86400, conns, 0]
+    for h in range(1, 251):
+        bl.rows[("10.20.2.9", f"10.20.1.{h}", 80)] = row(now - 3500)
+        eng.touch_host(f"10.20.1.{h}", now - 3500, "NetFlow")
+    bl.rows[("10.20.2.9", "10.20.1.7", 22)] = row(now - 3400, 40)                 # a real connection
+    bl.rows[("10.20.2.20", "10.20.1.8", 22)] = row(now - 3400)                    # somebody else, at the same time
+    bl.rows[("10.20.2.9", "10.20.1.9", 22)] = row(now - 9 * 3600)                 # before the scan
+    eng.touch_host("10.20.1.10", now - 3500, "DHCP lease", mac="AA:BB:CC:00:11:22")
+    st.meta_set("forgot_scanned", "")
+    eng.forget_scanned(now)
+    assert len(bl.rows) == 3 and {ip for ip in eng.hosts if ip.startswith("10.20.1.")} == {"10.20.1.7", "10.20.1.8", "10.20.1.9", "10.20.1.10"}
+    bl.rows[("10.20.2.9", "10.20.1.99", 80)] = row(now - 3500)
+    eng.forget_scanned(now)
+    assert len(bl.rows) == 4                                  # only once

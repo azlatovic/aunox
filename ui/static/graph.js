@@ -606,7 +606,7 @@ function planPanels(g, ms) {
   const top = 26, PAD = 5, SP = 6;
   parts.forEach((q) => {
     q.id = g.id + '|' + q.k + (q.name || ''); q.dense = q.list.length > CELLS;
-    const isIp = (n) => short(n).startsWith('..'), said = q.dense ? q.list.filter((n) => !isIp(n)) : [], keep = said.length <= CELLS ? said : [];
+    const isIp = (n) => short(n).startsWith('..'), said = q.dense ? q.list.filter((n) => !isIp(n) || n.att_out) : [], keep = said.length <= CELLS ? said : [];
     q.list.concat(q.head || []).forEach((n) => { n.dense = q.dense && !keep.includes(n) && n !== q.head; n.panel = n.dense ? 5 : q.k === 'n' || q.k === 'h' ? 6 : 7; });
     // names need wide cells and addresses narrow ones, so among the normal ones each kind has rows of its own
     const kinds = q.dense ? [keep, q.list.filter((n) => !keep.includes(n))] : q.k !== 'n' ? [q.list] : [q.list.filter((n) => !isIp(n)), q.list.filter(isIp)];
@@ -647,7 +647,7 @@ function planPanels(g, ms) {
       let down = y + top;
       q.subs.forEach((u) => {
         const cols = inner(u, w), step = Math.min(u.cw * 1.25, (w - 2 * PAD) / cols);      // a few hosts in a wide panel stay together
-        u.list.forEach((n) => { const c = u.at[n.ip]; p.at[n.ip] = { x: x + PAD + (c % cols + 0.5) * step, y: down + Math.floor(c / cols) * u.ch + u.big + (q.k === 'a' ? 14 : 2) }; });
+        u.list.forEach((n) => { const c = u.at[n.ip]; p.at[n.ip] = { x: x + PAD + (c % cols + 0.5) * step, y: down + Math.floor(c / cols) * u.ch + u.big + (q.k === 'a' && !u.list[0].dense ? 14 : 2) }; });
         down += Math.ceil(u.n / cols) * u.ch;
       });
       if (q.head) p.at[q.head.ip] = { x: x + 20, y: y + 16 };
@@ -1023,7 +1023,7 @@ function render() {
       (n.hv != null ? `<rect x="${(n.x - Math.min(r, 9)).toFixed(1)}" y="${(n.y - Math.min(r, 9)).toFixed(1)}" width="${(2 * Math.min(r, 9)).toFixed(1)}" height="${(2 * Math.min(r, 9)).toFixed(1)}" rx="2.5" fill="url(#${gid})" stroke="${c.ring}" stroke-width="${c.w}"/>` :
         `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r.toFixed(1)}" fill="url(#${gid})" stroke="${c.ring}" stroke-width="${c.w}"/>`);
     out += levelMark(n, r);
-    const named = (n.dense ? roomy.has(n.ip) || (!close && n.own && ownPer[n.g] <= 12) : !small) || n.agg || n.svc || n.ip === focus || neigh.has(n.ip) || n.ip === S.sel || (found && found.has(n.ip)) || n.att_out || n.att_in || (!n.dense && r * scale > 9);
+    const named = (n.dense ? roomy.has(n.ip) || (!close && n.own && ownPer[n.g] <= 12) : !small) || n.agg || n.svc || n.ip === focus || neigh.has(n.ip) || n.ip === S.sel || (found && found.has(n.ip)) || ((n.att_out || n.att_in) && !(n.dense && inPanels())) || (!n.dense && r * scale > 9);
     if (!named || (S.areaOf[n.ip] && S.groups[n.g] && S.groups[n.g].hw)) { out += `</g>${n.agg ? '</g>' : '</a>'}`; return; }
     out += `<text x="${n.x.toFixed(1)}" y="${(n.y + r + (n.att_out && n.lvl_out > 2 ? 28 : n.dense && close ? 14 / scale : 15)).toFixed(1)}" text-anchor="middle" font-size="${n.dense && close ? (13 / scale).toFixed(2) : 12}" font-weight="500" fill="${n.agg ? '#a3c2f0' : '#d8e1ec'}" stroke="#0b111a" stroke-width="${n.dense && close ? (3 / scale).toFixed(2) : 3.5}" paint-order="stroke">${esc(n.agg && n.ip === '0.0.0.0' ? NOX.t('graph.inet_other') : (n.ip === focus || n.ip === S.sel ? label(n) : short(n)) + (n.signers > 1 && !n.m365 ? ' · ' + NOX.t('graph.users_n', { n: NOX.num(n.signers) }) : ''))}</text></g>${n.agg ? '</g>' : '</a>'}`;
   });

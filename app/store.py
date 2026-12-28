@@ -151,6 +151,10 @@ class Store:
                 "ON CONFLICT(ip) DO UPDATE SET name=excluded.name, name_src=excluded.name_src, mac=excluded.mac, "
                 "last_seen=excluded.last_seen", hosts)
 
+    def delete_host(self, ip: str) -> None:
+        with self.lock:
+            self.db.execute("DELETE FROM hosts WHERE ip = ?", (ip,))
+
     def load_hosts(self) -> list[dict]:
         cur = self.db.execute("SELECT ip, name, name_src, mac, first_seen, first_via, last_seen FROM hosts")
         cols = [c[0] for c in cur.description]

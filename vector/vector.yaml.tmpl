@@ -139,6 +139,16 @@ transforms:
       answer = sport > 0 && dport > 0 && sport < dport && (dport >= 32768 || (sport < 1024 && dport >= 1024))
       if (sport == 111 || sport == 2049) && dport >= 512 && dport < 1024 { answer = true }
       if (dport == 111 || dport == 2049) && sport >= 512 && sport < 1024 { answer = false }
+      # a SYN without ACK: whoever sent it is the client, whatever the ports
+      low = -1
+      ack = false
+      if (proto == "TCP" || proto == "6") && flags >= 0 {
+        q = to_int(floor(to_float(flags) / 16.0))
+        low = flags - q * 16                                       # FIN 1, SYN 2, RST 4, PSH 8
+        ack = q - to_int(floor(to_float(q) / 2.0)) * 2 == 1        # ACK 16
+        syn = low - to_int(floor(to_float(low) / 4.0)) * 4 >= 2
+        if syn && !ack { answer = false }
+      }
       if answer {
         tmp = src
         src = dst
@@ -155,16 +165,18 @@ transforms:
 
       # probe = connection attempt: TCP that never saw an ACK; without flags, or not TCP: a tiny flow
       probe = 0
-      if (proto == "TCP" || proto == "6") && flags >= 0 {
-        # ACK is bit 0x10: (flags / 16) is odd when ACK was seen
-        q = to_int(floor(to_float(flags) / 16.0))
-        h = to_int(floor(to_float(q) / 2.0))
-        if q - h * 2 == 0 { probe = 1 }
+      weak = 0
+      if low >= 0 {
+        # weak = no proof that anybody is there: bare ACKs or a reset, in few bytes (is_weak in app/parse.py)
+        if !ack && low != 4 { probe = 1 }
+        if probe == 0 && ((low == 0 && ack) || low == 4) && nbytes <= {{PROBE_MAX}} { weak = 1 }
       } else if nbytes <= {{PROBE_MAX}} {
         probe = 1
+      } else if proto != "TCP" && proto != "6" && !answer && nbytes <= 5000 {
+        weak = 1      # UDP or ping one way: counts once the other side is known to exist
       }
 
-      . = {"src": src, "dst": dst, "port": dport, "proto": proto, "bytes": nbytes, "flows": 1, "probes": probe, "exp": exp}
+      . = {"src": src, "dst": dst, "port": dport, "proto": proto, "bytes": nbytes, "flows": 1, "probes": probe, "weak": weak, "exp": exp}
 
   flows_sum:
     type: reduce
@@ -176,6 +188,7 @@ transforms:
       bytes: sum
       flows: sum
       probes: sum
+      weak: sum
       src: discard
       dst: discard
       port: discard

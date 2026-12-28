@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.3 - 2026-12-28
+- A scan with nmap no longer draws addresses where nobody is. Refused connections, lone ACK packets (nmap sends them to find hosts), pings without an answer and one-way UDP used to count as answered. Now they make neither a host nor new behaviour; the alarm still counts every address, and traffic between hosts that are known to talk is counted as before.
+- A SYN always comes from the client, also between two high ports: a scan of high ports no longer looks as if the scanned hosts had started it.
+- Leftovers of scans of the last 30 days (addresses and "Unusual") are forgotten once, at the first start. Nothing is marked as normal by that: what was real comes back with its next connection.
+- Panels: names in a crowded Attack or Unusual panel no longer cover each other; the attackers stand first, with their names.
+
 ## 0.11.2 - 2026-12-28
 - The Internet cloud no longer reaches over the networks beside it and is no longer cut off at the edge (all views).
 - Panels: hosts on the Internet stand in rows with their full names, which no longer cover each other, and the cloud is drawn closely round them.
