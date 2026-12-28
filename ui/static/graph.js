@@ -13,6 +13,14 @@ const SVC = '#7fe3ff';      // named service
 // orange and red mean attacks only: 1 reconnaissance, 2 attempt, 3 confirmed, 4 serious
 const LEVEL = ['', '#ff8c2e', '#ff3b41', '#ff3b41', '#ff3b41'], LEVEL_RIM = ['', '#ffc48f', '#ff9a9c', '#ff9a9c', '#ffffff'];
 function label(n) { return n.m365 ? n.name.replace('Microsoft 365', 'M365') : n.rdns && n.name === n.ip ? NOX.shortName(n.rdns) : n.name; }
+// as it is written under a host: the title of the network already gives the start of an address, and long names are cut.
+// On the Internet both stay whole. The full name shows when you point at the host.
+function short(n) {
+  const t = label(n);
+  if (n.pub || n.m365 || n.agg) return t;
+  if (/^\d+(\.\d+){3}$/.test(t)) return '..' + t.split('.').slice(2).join('.');
+  return t.length > 16 ? t.slice(0, 15) + '…' : t;      // 16 fit as well as 15 and the dots
+}
 // traffic categories of an edge that are switched on (legend, "hide web to Internet")
 function edgeCats(e, ports) {   // ports: only this traffic (-1 = port not kept in the oldest archive)
   const out = {};
@@ -31,7 +39,7 @@ const ROLE_RING = { monitoring: ['#8b9ab0', '2 3'], router: ['#a3c2f0', '6 3'], 
 const $ = (id) => document.getElementById(id);
 const WINDOWS = [[30, '30 min'], [60, '1 h'], [480, '8 h'], [1440, '24 h']];
 
-function rad(n) { const r = 9 + 19 * Math.sqrt((n.conns || 0) / S.maxC); return n.panel ? n.panel + (r - 9) * 0.42 : n.dense ? 5 + (r - 9) * 0.5 : n.m365 ? Math.max(14, Math.min(18, r)) : r; }
+function rad(n) { const r = 9 + 19 * Math.sqrt((n.conns || 0) / S.maxC); return n.panel ? n.panel + (r - 9) * (n.dense ? 0.42 : 0.25) : n.dense ? 5 + (r - 9) * 0.5 : n.m365 ? Math.max(14, Math.min(18, r)) : r; }
 
 function savePos() {
   try { localStorage.setItem('aunox.layout.v7', JSON.stringify({ gpos: S.gpos, routed: S.gposR, rel: S.rel, core: S.core })); } catch (e) { /* optional */ }
@@ -456,7 +464,7 @@ function roomFor(ms, pad) {
 const STATES = [['a', '#ff5a5f', 'state.attack'], ['u', '#ffffff', 'state.unusual'], ['w', '#ffd84a', 'state.new'], ['n', '#2fbf71', 'state.normal']];
 const FEW = 20, MANY = 30;    // up to FEW normal hosts keep their names; more than MANY new ones at once are a discovery, not news
 function stateOf(n, news) { return n.att_out || n.att_in ? 'a' : n.unusual || n.finds ? 'u' : n.new && news ? 'w' : 'n'; }
-const nameW = (n) => Math.min(130, Math.max(2 * rad(n) + 24, label(n).length * 6.9 + 10));
+const nameW = (n) => Math.min(130, Math.max(2 * rad(n) + 24, short(n).length * 6.9 + 10));
 
 function planStates(g, ms) {
   ms.forEach((n) => { n.dense = false; n.out = false; n.panel = 0; });
@@ -499,29 +507,41 @@ function planPanels(g, ms) {
   if (plain.length) parts.push({ k: 'n', list: plain });
   boxed.forEach((k) => parts.push({ k: 'h', name: k, list: hv[k], head: heads[k] }));
   STATES.slice(0, 3).forEach(([k]) => { if (by[k].length) { parts.push({ k, list: by[k] }); by[k].forEach((n) => { n.out = true; }); } });
-  const top = 30, PAD = 12, SP = 10;
+  const top = 26, PAD = 6, SP = 8;
   parts.forEach((q) => {
     q.id = g.id + '|' + q.k + (q.name || ''); q.dense = q.list.length > CELLS;
-    q.list.concat(q.head || []).forEach((n) => { n.panel = q.dense ? 5 : q.k === 'n' || q.k === 'h' ? 7 : 10; n.dense = q.dense; });
-    const big = Math.max(...q.list.map(rad)), c = cellsOf(q.id, q.list); q.at = c.at; q.n = c.n;
-    q.cw = q.dense ? 2 * big + 7 : Math.min(122, Math.max(2 * big + 22, ...q.list.map((n) => label(n).length * 6.6 + 12))); q.ch = q.dense ? 2 * big + 7 : 2 * big + (q.k === 'a' ? 46 : 25); q.big = big;      // a serious attacker wears two rings above its name
+    q.list.concat(q.head || []).forEach((n) => { n.panel = q.dense ? 5 : q.k === 'n' || q.k === 'h' ? 6 : 7; n.dense = q.dense; });
+    // names need wide cells and addresses narrow ones, so among the normal ones each kind has rows of its own
+    const isIp = (n) => short(n).startsWith('..'), kinds = q.dense || q.k !== 'n' ? [q.list] : [q.list.filter((n) => !isIp(n)), q.list.filter(isIp)];
+    q.big = Math.max(...q.list.map(rad)); q.ch = q.dense ? 2 * q.big + 7 : 2 * q.big + (q.k === 'a' ? 46 : 19);      // a serious attacker wears two rings above its name
+    q.subs = kinds.map((list, i) => {
+      if (!list.length) return null;
+      const c = cellsOf(q.id + '|' + i, list);
+      return { list, at: c.at, n: c.n, cw: q.dense ? 2 * q.big + 7 : Math.max(2 * q.big + (q.k === 'a' ? 30 : 12), ...list.map((n) => short(n).length * 6.3 + 10)) };
+    }).filter(Boolean);
+    q.cw = Math.max(...q.subs.map((t) => t.cw)); q.cells = q.subs.reduce((t, u) => t + u.n * u.cw, 0);
     const title = q.k === 'h' ? (q.name.length + 20) * 6.4 + 40 : 96;
     q.min = Math.max(title, q.cw + 2 * PAD);
-    q.area = q.n * q.cw * q.ch + 2 * PAD * Math.sqrt(q.n * q.cw * q.ch) + top * q.min;
+    q.area = q.cells * q.ch + 2 * PAD * Math.sqrt(q.cells * q.ch) + top * q.min;
   });
   // the width: wide rather than tall, and the same as before unless that has become quite wrong
   const best = Math.max(110, Math.min(240, (g.id + ' · ' + shortName(g)).length * 7.9 + 12), ...parts.map((q) => q.min), Math.sqrt(parts.reduce((t, q) => t + q.area, 0) * 1.8)), was = S.cols[g.id];
   const W = was && was > best * 0.75 && was < best * 1.35 && parts.every((q) => q.min <= was) ? was : best; S.cols[g.id] = W;
-  const inner = (q, w) => Math.max(1, Math.floor((w - 2 * PAD) / q.cw)), high = (q, w) => top + Math.ceil(q.n / inner(q, w)) * q.ch + 8;
+  const inner = (u, w) => Math.max(1, Math.floor((w - 2 * PAD + 0.01) / u.cw)), rows = (q, w) => q.subs.reduce((t, u) => t + Math.ceil(u.n / inner(u, w)), 0);
+  const high = (q, w) => top + rows(q, w) * q.ch + 4;
   const p = { box: true, by, at: {}, zones: [] }; let y = SP, i = 0;
   while (i < parts.length) {      // rows of panels; the last ones of a row share what is left of the width
-    const natural = (q) => (q.k === 'n' ? W : Math.max(q.min, Math.min(W, Math.min(q.n, Math.max(2, Math.ceil(Math.sqrt(q.n * q.ch / q.cw * 2.2)))) * q.cw + 2 * PAD)));
+    const natural = (q) => (q.k === 'n' ? W : Math.max(q.min, Math.min(W, Math.min(q.cells, Math.max(2 * q.cw, Math.sqrt(q.cells * q.ch * 2.6))) + 2 * PAD)));
     const row = [parts[i]]; let w = natural(parts[i]);
     while (i + row.length < parts.length && parts[i].k !== 'n' && w + SP + natural(parts[i + row.length]) <= W) { w += SP + natural(parts[i + row.length]); row.push(parts[i + row.length]); }
     const more = (W - w) / row.length, h = Math.max(...row.map((q) => high(q, natural(q) + more))); let x = SP;
     row.forEach((q) => {
-      const qw = natural(q) + more, cols = inner(q, qw), step = (qw - 2 * PAD) / cols;
-      q.list.forEach((n) => { const c = q.at[n.ip]; p.at[n.ip] = { x: x + PAD + (c % cols + 0.5) * step, y: y + top + Math.floor(c / cols) * q.ch + q.big + (q.k === 'a' ? 14 : 2) }; });
+      const qw = natural(q) + more; let line = 0;
+      q.subs.forEach((u) => {
+        const cols = inner(u, qw), step = Math.min(u.cw * 1.5, (qw - 2 * PAD) / cols);      // a few hosts in a wide panel stay together
+        u.list.forEach((n) => { const c = u.at[n.ip]; p.at[n.ip] = { x: x + PAD + (c % cols + 0.5) * step, y: y + top + (line + Math.floor(c / cols)) * q.ch + q.big + (q.k === 'a' ? 14 : 2) }; });
+        line += Math.ceil(u.n / cols);
+      });
       if (q.head) p.at[q.head.ip] = { x: x + 20, y: y + 16 };
       p.zones.push({ k: q.k, x, y, w: qw, h, ips: q.list.map((n) => n.ip), name: q.name, head: q.head });
       x += qw + SP;
@@ -688,7 +708,7 @@ function prepare(full) {
   S.maxC = Math.max(1, ...d.nodes.map((n) => n.conns || 0));
   const G = d.groups.filter((g) => d.nodes.some((n) => n.g === g.id)).map((g) => Object.assign({}, g));
   G.forEach((g) => {
-    const ms = d.nodes.filter((n) => n.g === g.id);
+    const ms = d.nodes.filter((n) => n.g === g.id); ms.forEach((n) => { n.pub = !!g.internet; });
     g.plan = planStates(g, ms);
     g.R = g.plan ? g.plan.R : Math.max(40, roomFor(ms, 22)) * (g.internet ? 1.4 : 1);
     if (ms.some((n) => n.m365)) g.R += tenantRows(g, ms).rows * TEN_ROW * 0.7;
@@ -844,7 +864,7 @@ function render() {
   if (close) {
     const v0 = curVB(), h = 15 / scale, boxes = [];
     list.filter((n) => n.dense && n.x > v0.x - 60 && n.x < v0.x + v0.w + 60 && n.y > v0.y - 60 && n.y < v0.y + v0.h + 60).sort((a, b) => rad(b) - rad(a)).forEach((n) => {
-      const w = label(n).length * 4.1 / scale, b = [n.x - w, n.y + rad(n) + 2 / scale, n.x + w, n.y + rad(n) + 2 / scale + h];
+      const w = short(n).length * 4.1 / scale, b = [n.x - w, n.y + rad(n) + 2 / scale, n.x + w, n.y + rad(n) + 2 / scale + h];
       if (boxes.every((o) => b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3])) { boxes.push(b); roomy.add(n.ip); }
     });
   }
@@ -870,7 +890,7 @@ function render() {
     out += levelMark(n, r);
     const named = (n.dense ? roomy.has(n.ip) || (!close && n.own && ownPer[n.g] <= 12) : !small) || n.agg || n.svc || n.ip === focus || neigh.has(n.ip) || n.ip === S.sel || (found && found.has(n.ip)) || n.att_out || n.att_in || (!n.dense && r * scale > 9);
     if (!named || (S.areaOf[n.ip] && S.groups[n.g] && S.groups[n.g].hw)) { out += `</g>${n.agg ? '</g>' : '</a>'}`; return; }
-    out += `<text x="${n.x.toFixed(1)}" y="${(n.y + r + (n.att_out && n.lvl_out > 2 ? 28 : n.dense && close ? 14 / scale : 15)).toFixed(1)}" text-anchor="middle" font-size="${n.dense && close ? (13 / scale).toFixed(2) : 12}" font-weight="500" fill="${n.agg ? '#a3c2f0' : '#d8e1ec'}" stroke="#0b111a" stroke-width="${n.dense && close ? (3 / scale).toFixed(2) : 3.5}" paint-order="stroke">${esc(n.agg && n.ip === '0.0.0.0' ? NOX.t('graph.inet_other') : (n.panel && label(n).length > 17 && n.ip !== focus && n.ip !== S.sel ? label(n).slice(0, 16) + '…' : label(n)) + (n.signers > 1 && !n.m365 ? ' · ' + NOX.t('graph.users_n', { n: NOX.num(n.signers) }) : ''))}</text></g>${n.agg ? '</g>' : '</a>'}`;
+    out += `<text x="${n.x.toFixed(1)}" y="${(n.y + r + (n.att_out && n.lvl_out > 2 ? 28 : n.dense && close ? 14 / scale : 15)).toFixed(1)}" text-anchor="middle" font-size="${n.dense && close ? (13 / scale).toFixed(2) : 12}" font-weight="500" fill="${n.agg ? '#a3c2f0' : '#d8e1ec'}" stroke="#0b111a" stroke-width="${n.dense && close ? (3 / scale).toFixed(2) : 3.5}" paint-order="stroke">${esc(n.agg && n.ip === '0.0.0.0' ? NOX.t('graph.inet_other') : (n.ip === focus || n.ip === S.sel ? label(n) : short(n)) + (n.signers > 1 && !n.m365 ? ' · ' + NOX.t('graph.users_n', { n: NOX.num(n.signers) }) : ''))}</text></g>${n.agg ? '</g>' : '</a>'}`;
   });
   out += zones[1];
   Object.values(S.groups).forEach((c) => {

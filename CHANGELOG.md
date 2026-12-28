@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.1 - 2026-12-28
+- Names under the hosts are shorter in every view: an address shows its last two parts (..100.25, the title of the network gives the rest) and a long name its first 15 characters. Point at a host to see all of it. Hosts on the Internet keep their full address and name.
+- Panels take about half the room: rows and columns are closer together, and among the normal hosts those with a name come first, then the addresses.
+- Group by state: "Off" is now called "No grouping".
+
 ## 0.10.0 - 2026-12-28
 - "Group by state" has a fourth choice, Panels: every network is a rounded rectangle with its hosts in rows, one panel for the normal ones, one for each hypervisor with its virtual machines, and one each for attack, unusual and new while there are any. It works in both views, with and without "Through routers". Off, Ring and Separate look as before.
 - In Panels a host keeps its place when others come, go or change state. More than 40 hosts in one panel stand close together and show their names when you zoom in or point at them.

@@ -224,7 +224,7 @@
   "graph.learning": "Learning · {n} d left",
   "graph.learning_hint": "Learning what is normal on this network: {n} more days. Until then nothing is marked unusual.",
   "graph.by_state": "Group by state",
-  "graph.by_state_off": "Off",
+  "graph.by_state_off": "No grouping",
   "graph.by_state_ring": "Ring",
   "graph.by_state_separate": "Separate",
   "graph.by_state_panels": "Panels",
