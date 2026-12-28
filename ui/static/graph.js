@@ -6,7 +6,7 @@ const S = {
   gpos: {}, rel: {}, groupsKey: '', vb: { x: 0, y: 0, w: 1000, h: 700 }, nodes: {}, groups: {}, maxC: 1, timer: null,
   inet: 'top', showMon: false, menu: null, next: null, held: false, view: null, drag: null,
   hideCats: new Set(), hideWebInet: false, onlyNew: false, routed: false, q: '', outlined: new Set(), siteBox: {}, openNets: new Set(), hubs: {}, gposR: {},
-  by: 'ring', core: {}, since: {}, arrived: 0
+  by: 'ring', core: {}, since: {}, arrived: 0, fit: {}, gB: {}, slots: {}, cols: {}
 };
 const NEWB = '#ffffff';     // new behaviour
 const SVC = '#7fe3ff';      // named service
@@ -31,7 +31,7 @@ const ROLE_RING = { monitoring: ['#8b9ab0', '2 3'], router: ['#a3c2f0', '6 3'], 
 const $ = (id) => document.getElementById(id);
 const WINDOWS = [[30, '30 min'], [60, '1 h'], [480, '8 h'], [1440, '24 h']];
 
-function rad(n) { const r = 9 + 19 * Math.sqrt((n.conns || 0) / S.maxC); return n.dense ? 5 + (r - 9) * 0.5 : n.m365 ? Math.max(14, Math.min(18, r)) : r; }
+function rad(n) { const r = 9 + 19 * Math.sqrt((n.conns || 0) / S.maxC); return n.panel ? n.panel + (r - 9) * 0.42 : n.dense ? 5 + (r - 9) * 0.5 : n.m365 ? Math.max(14, Math.min(18, r)) : r; }
 
 function savePos() {
   try { localStorage.setItem('aunox.layout.v7', JSON.stringify({ gpos: S.gpos, routed: S.gposR, rel: S.rel, core: S.core })); } catch (e) { /* optional */ }
@@ -46,18 +46,21 @@ function loadPos() {
 const GAP = 22, HUB_R = 44;      // room between groups; room a router needs
 // the canvas is wide: spread groups in an ellipse of the same shape, not in a circle
 function aspect() { const c = $('canvas'); const a = c && c.clientHeight ? c.clientWidth / c.clientHeight : 1.6; return Math.max(1, Math.min(2.6, a || 1.6)); }
-function freeSpot(g, placed, dir) {
-  const ok = (x, y) => placed.every((o) => Math.hypot(o.x - x, o.y - y) >= o.R + g.R + GAP);
-  if (dir) {   // slide out along a direction until it fits
-    for (let t = 0; t < 20000; t += 10) { const x = dir[0] * t, y = dir[1] * t; if (ok(x, y)) return { x, y }; }
+// a network is a circle, or a box (half width hw, half height hh) when its hosts stand in panels
+const halfW = (g) => g.hw || g.R, halfH = (g) => g.hh || g.R;
+function between(a, b) {      // free room between two networks, negative when they overlap
+  const dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y);
+  if (!a.hw !== !b.hw) {      // a circle beside a box: from its middle to the nearest point of the box
+    const c = a.hw ? b : a, q = a.hw ? a : b;
+    return Math.hypot(Math.max(0, dx - q.hw), Math.max(0, dy - q.hh)) - c.R;
   }
-  const ar = aspect();
-  for (let k = 0; k < 40000; k++) {
-    const a = k * 2.39996, r = 8 * Math.sqrt(k);
-    const x = Math.cos(a) * r * Math.sqrt(ar), y = Math.sin(a) * r / Math.sqrt(ar);
-    if (ok(x, y)) return { x, y };
-  }
-  return { x: 0, y: 0 };
+  return a.hw ? Math.max(dx - halfW(a) - halfW(b), dy - halfH(a) - halfH(b)) : Math.hypot(dx, dy) - a.R - b.R;
+}
+const holds = (g, x, y, more) => (g.hw ? Math.abs(x - g.x) < g.hw + more && Math.abs(y - g.y) < g.hh + more : Math.hypot(x - g.x, y - g.y) < g.R + more);
+function rim(g, o) {          // where a line from its middle to o leaves it
+  const dx = o.x - g.x, dy = o.y - g.y;
+  if (g.hw) { const k = Math.min(g.hw / (Math.abs(dx) || 1e-6), g.hh / (Math.abs(dy) || 1e-6)); return { x: g.x + dx * k, y: g.y + dy * k }; }
+  const d = Math.hypot(dx, dy) || 1, q = g.internet ? g.Rm * 1.05 : g.R; return { x: g.x + dx / d * q, y: g.y + dy / d * q };
 }
 
 // Networks of one site (company, location) stay together: they are placed and moved as one unit. A unit also keeps
@@ -69,19 +72,24 @@ function unitsOf(G) {
   return out;
 }
 // half the width of a network's title as it is written inside an outline
-const titleW = (c) => Math.min(c.R + 60, (c.id + ' · ' + shortName(c)).length * 3.95 + 8);
+const titleW = (c) => Math.min(halfW(c) + 60, (c.id + ' · ' + shortName(c)).length * 3.95 + 8);
 // Shapes are compared by how far they reach in 32 directions: exact enough for circles and convex outlines, and fast.
 const DIRS = Array.from({ length: 32 }, (_, k) => [Math.cos(k * Math.PI / 16), Math.sin(k * Math.PI / 16)]);
 function outlinePts(ms) {    // the points an outline has to go round: networks with their titles, and routers
   const pts = [], ring = (x, y, a, b) => DIRS.forEach(([c, d]) => pts.push([x + c * a, y + d * b]));
   ms.forEach((g) => {
     if (g.hub) { ring(g.x, g.y, HUB_R + 14, HUB_R + 10); return; }
-    const w = titleW(g); ring(g.x, g.y, g.R + 16, g.R + 16); pts.push([g.x - w, g.y - g.R - 28], [g.x + w, g.y - g.R - 28]);
+    const w = titleW(g), h = halfH(g);
+    if (g.hw) [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([c, d]) => pts.push([g.x + c * (g.hw + 14), g.y + d * (h + 14)])); else ring(g.x, g.y, g.R + 16, g.R + 16);
+    pts.push([g.x - w, g.y - h - 28], [g.x + w, g.y - h - 28]);
   });
   return pts;
 }
 function unitShape(u) {
-  if (!u.site) { const g = u.ms[0]; return DIRS.map(([c, d]) => g.x * c + g.y * d + g.R); }
+  if (!u.site) {      // a circle, or a box with its title above
+    const g = u.ms[0], t = g.hw && titleW(g);
+    return DIRS.map(([c, d]) => g.x * c + g.y * d + (g.hw ? Math.max(Math.abs(c) * g.hw + Math.abs(d) * g.hh, Math.abs(c) * t - d * (g.hh + 20)) : g.R));
+  }
   const pts = outlinePts(u.ms), xs = pts.map((p) => p[0]), top = Math.min(...pts.map((p) => p[1])), mid = (Math.min(...xs) + Math.max(...xs)) / 2;
   pts.push([mid - u.site.length * 5, top - 26], [mid + u.site.length * 5, top - 26]);      // the name of the site above it
   return DIRS.map(([c, d]) => Math.max(...pts.map(([x, y]) => x * c + y * d)));
@@ -92,7 +100,8 @@ function packUnit(u) {       // its own networks side by side, the biggest in th
   ms.forEach((g) => {
     g.x = 0; g.y = 0;
     for (let k = 1; done.length && k < 20000; k++) {      // room for the title of the lower one between two of them
-      if (done.every((o) => { const dy = Math.abs(o.y - g.y); return Math.hypot(o.x - g.x, dy) >= o.R + g.R + GAP * 0.7 + (dy > Math.abs(o.x - g.x) * 0.6 ? 14 : 0); })) break;
+      if (g.hw || done.some((o) => o.hw) ? done.every((o) => { const u = g.y > o.y ? g : o; return Math.abs(g.x - o.x) - halfW(g) - halfW(o) >= GAP * 0.7 || Math.abs(g.y - o.y) - halfH(g) - halfH(o) >= GAP * 0.7 + (u.hub ? 0 : 20); })
+        : done.every((o) => { const dy = Math.abs(o.y - g.y); return Math.hypot(o.x - g.x, dy) >= o.R + g.R + GAP * 0.7 + (dy > Math.abs(o.x - g.x) * 0.6 ? 14 : 0); })) break;
       const a = k * 2.39996, r = 8 * Math.sqrt(k); g.x = Math.cos(a) * r * 1.15; g.y = Math.sin(a) * r / 1.15;
     }
     done.push(g);
@@ -117,7 +126,7 @@ function layoutGroups(G, E, full, pos) {
     u.old = !full && u.ms.every((g) => pos[g.id]);
     if (u.old) {
       u.ms.forEach((g) => { g.x = pos[g.id].x; g.y = pos[g.id].y; });
-      if (u.site && u.ms.some((a, i) => u.ms.some((b, k) => k > i && Math.hypot(a.x - b.x, a.y - b.y) < a.R + b.R + GAP - 1))) {   // one of them grew
+      if (u.site && u.ms.some((a, i) => u.ms.some((b, k) => k > i && between(a, b) < Math.min(GAP - 1, a.hw || b.hw ? GAP * 0.7 - 1 : GAP)))) {   // one of them grew
         const cx = u.ms.reduce((t, g) => t + g.x, 0) / u.ms.length, cy = u.ms.reduce((t, g) => t + g.y, 0) / u.ms.length; packUnit(u); shift(u, cx, cy);
       }
       placed.push(u);
@@ -161,8 +170,13 @@ function loosen(ms) {        // networks of one site that grew into each other
     let moved = false;
     ms.forEach((a, i) => ms.forEach((b, k) => {
       if (k <= i) return;
-      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, o = a.R + b.R - d;
+      const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1, o = -between(a, b);
       if (o <= 0) return;
+      if (a.hw || b.hw) {      // boxes: the short way out, sideways or up and down
+        const f = (o + 14) / 2, side = Math.abs(dx) - halfW(a) - halfW(b) > Math.abs(dy) - halfH(a) - halfH(b);
+        if (side) { const k = dx < 0 ? -f : f; a.x -= k; b.x += k; } else { const k = dy < 0 ? -f : f; a.y -= k; b.y += k; }
+        moved = any = true; return;
+      }
       const f = (o + 6) / 2 / d; a.x -= dx * f; a.y -= dy * f; b.x += dx * f; b.y += dy * f; moved = any = true;
     }));
     if (!moved) break;
@@ -223,7 +237,7 @@ function blockR(vms) { return Math.sqrt(vms.reduce((t, n) => t + Math.pow(rad(n)
 const BOX = 1.42;   // a box round a circle reaches √2 of its radius at the corners
 // first free spot on a sunflower around (cx, cy) within lim, clear of placed hosts and of the areas to avoid
 function freeIn(cx, cy, lim, n, placed, avoid, gap) {
-  const N = 80 + placed.length * 4;
+  const N = 80 + placed.length * 4 + avoid.length * 160;      // boxes take away many of the spots
   let best = null, bestD = -1e9, away = null, awayD = -1e9;
   for (let k = 0; k < N; k++) {
     const a = k * 2.39996, r = Math.sqrt((k + 0.5) / N) * lim, x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
@@ -369,7 +383,7 @@ function placeHubs(G) {
   S.hubs = {};
   const rt = routing();
   if (!rt || !G.length) return;
-  const placed = G.map((g) => ({ x: g.x, y: g.y, R: g.R }));
+  const placed = G.map((g) => ({ x: g.x, y: g.y, R: g.R, hw: g.hw, hh: g.hh }));
   const fixed = (S.routed && S.gposR['#hubs']) || {};
   Object.entries(fixed).forEach(([id, h]) => { if (rt.routers.some((r) => r.id === id)) { S.hubs[id] = h; placed.push({ x: h.x, y: h.y, R: 30 }); } });
   rt.routers.forEach((r) => {
@@ -380,7 +394,7 @@ function placeHubs(G) {
     let spot = { x: cx, y: cy };
     for (let k = 0; k < 20000; k++) {
       const a = k * 2.39996, rr = 6 * Math.sqrt(k), x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
-      if (placed.every((o) => Math.hypot(o.x - x, o.y - y) >= o.R + 70)) { spot = { x, y }; break; }
+      if (placed.every((o) => !holds(o, x, y, 70))) { spot = { x, y }; break; }
     }
     S.hubs[r.id] = spot; placed.push({ x: spot.x, y: spot.y, R: 30 });
   });
@@ -399,9 +413,13 @@ function shrinkGroups(G, full) {
   if (full) { S.bigSince = {}; return; }
   const now = Date.now(), pos = (S.routed && routing()) ? S.gposR : S.gpos;
   G.forEach((g) => {
-    if (g.R <= g.Rneed * 1.3) { delete S.bigSince[g.id]; return; }
+    if (g.hw ? g.hw * g.hh <= g.plan.hw * g.plan.hh * 1.3 : g.R <= g.Rneed * 1.3) { delete S.bigSince[g.id]; return; }
     S.bigSince[g.id] = S.bigSince[g.id] || now;
     if (held() || now - S.bigSince[g.id] < SHRINK_AFTER_MS) return;
+    if (g.hw) {      // a box: its hosts stand from the top left, so only the empty edge goes
+      g.x -= g.hw - g.plan.hw; g.y -= g.hh - g.plan.hh; pos[g.id] = { x: g.x, y: g.y };
+      g.hw = g.plan.hw; g.hh = g.plan.hh; g.R = g.Rneed; S.gB[g.id] = [g.hw, g.hh]; S.gR[g.id] = g.R; S.gLaid[g.id] = g.R; delete S.bigSince[g.id]; return;
+    }
     const oldR = g.R, oldRm = g.Rm;
     g.R = g.Rneed; g.Rm = g.internet ? g.R / 1.4 : g.R;
     const k = g.Rm / oldRm;
@@ -441,8 +459,9 @@ function stateOf(n, news) { return n.att_out || n.att_in ? 'a' : n.unusual || n.
 const nameW = (n) => Math.min(130, Math.max(2 * rad(n) + 24, label(n).length * 6.9 + 10));
 
 function planStates(g, ms) {
-  ms.forEach((n) => { n.dense = false; n.out = false; });
+  ms.forEach((n) => { n.dense = false; n.out = false; n.panel = 0; });
   if (S.by === 'off' || g.internet) return null;
+  if (S.by === 'panels') return planPanels(g, ms);
   const news = ms.filter((n) => n.new).length <= MANY, by = { a: [], u: [], w: [], n: [] };
   ms.forEach((n) => by[stateOf(n, news)].push(n));
   const away = STATES.slice(0, 3).filter(([k]) => by[k].length);
@@ -451,10 +470,65 @@ function planStates(g, ms) {
   if (by.n.length > FEW) by.n.forEach((n) => { n.dense = true; });
   // the order on the ring is the order of arrival, so that a newcomer does not move the others
   away.forEach(([k]) => { by[k].forEach((n) => { n.out = true; if (!S.since[n.ip + k]) S.since[n.ip + k] = ++S.arrived; }); by[k].sort((x, y) => S.since[x.ip + k] - S.since[y.ip + k]); });
-  const dense = by.n.length > FEW, Rc = !by.n.length ? 0 : dense ? Math.max(30, roomFor(by.n, areas ? 14 : 5) * 1.08 + 6) : Math.max(34, roomFor(by.n, 22));
+  const dense = by.n.length > FEW, Rc = !by.n.length ? 0 : areas ? fitAreas(g, by.n) : dense ? Math.max(30, roomFor(by.n, 5) * 1.08 + 6) : Math.max(34, roomFor(by.n, 22));
   const p = { by, dense, areas, Rc, core: { x: 0, y: 0 }, at: {}, zones: [], R: Rc };
   if (away.length) (S.by === 'ring' ? planRing : planCircles)(p, away);
   p.R = Math.max(40, p.R + (away.length ? 0 : 4));
+  return p;
+}
+// Panels: a network is a rounded rectangle with its hosts in rows. The normal ones come first, then each hypervisor
+// with its virtual machines, then what stands apart: attack, unusual, new. A host keeps its cell while it is away.
+const CELLS = 40;       // more hosts than this in one panel stand close together, without names
+function cellsOf(id, list) {
+  const old = S.slots[id] || {}, ips = list.map((n) => n.ip), s = {}, used = new Set(), here = new Set(Object.keys(S.nodes));
+  Object.entries(old).forEach(([ip, i]) => { if (here.has(ip)) { s[ip] = i; used.add(i); } });
+  const byAddr = (a, b) => a.split('.').reduce((t, v, i) => t || v - b.split('.')[i], 0) || (a < b ? -1 : 1);
+  const last = () => Math.max(-1, ...ips.map((ip) => (ip in s ? s[ip] : -1)));
+  let i = 0; ips.filter((ip) => !(ip in s)).sort(byAddr).forEach((ip) => { while (used.has(i)) i++; s[ip] = i; used.add(i); });
+  if (last() + 1 > ips.length * 1.3 + 4) { Object.keys(s).forEach((ip) => { delete s[ip]; }); ips.sort(byAddr).forEach((ip, k) => { s[ip] = k; }); }      // too many holes
+  S.slots[id] = s;
+  return { at: s, n: last() + 1 };
+}
+function planPanels(g, ms) {
+  const news = ms.filter((n) => n.new).length <= MANY, by = { a: [], u: [], w: [], n: [] }, hv = {}, parts = [];
+  ms.forEach((n) => by[stateOf(n, news)].push(n));
+  by.n.forEach((n) => { const k = hvKey(n); if (k) (hv[k] = hv[k] || []).push(n); });
+  const heads = {}, boxed = Object.keys(hv).filter((k) => hv[k].length > 1).sort();
+  by.n.forEach((n) => { if (n.hv != null && boxed.includes(n.name)) heads[n.name] = n; });
+  const plain = by.n.filter((n) => !boxed.includes(hvKey(n)) && heads[n.name] !== n);
+  if (plain.length) parts.push({ k: 'n', list: plain });
+  boxed.forEach((k) => parts.push({ k: 'h', name: k, list: hv[k], head: heads[k] }));
+  STATES.slice(0, 3).forEach(([k]) => { if (by[k].length) { parts.push({ k, list: by[k] }); by[k].forEach((n) => { n.out = true; }); } });
+  const top = 30, PAD = 12, SP = 10;
+  parts.forEach((q) => {
+    q.id = g.id + '|' + q.k + (q.name || ''); q.dense = q.list.length > CELLS;
+    q.list.concat(q.head || []).forEach((n) => { n.panel = q.dense ? 5 : q.k === 'n' || q.k === 'h' ? 7 : 10; n.dense = q.dense; });
+    const big = Math.max(...q.list.map(rad)), c = cellsOf(q.id, q.list); q.at = c.at; q.n = c.n;
+    q.cw = q.dense ? 2 * big + 7 : Math.min(122, Math.max(2 * big + 22, ...q.list.map((n) => label(n).length * 6.6 + 12))); q.ch = q.dense ? 2 * big + 7 : 2 * big + (q.k === 'a' ? 46 : 25); q.big = big;      // a serious attacker wears two rings above its name
+    const title = q.k === 'h' ? (q.name.length + 20) * 6.4 + 40 : 96;
+    q.min = Math.max(title, q.cw + 2 * PAD);
+    q.area = q.n * q.cw * q.ch + 2 * PAD * Math.sqrt(q.n * q.cw * q.ch) + top * q.min;
+  });
+  // the width: wide rather than tall, and the same as before unless that has become quite wrong
+  const best = Math.max(110, Math.min(240, (g.id + ' · ' + shortName(g)).length * 7.9 + 12), ...parts.map((q) => q.min), Math.sqrt(parts.reduce((t, q) => t + q.area, 0) * 1.8)), was = S.cols[g.id];
+  const W = was && was > best * 0.75 && was < best * 1.35 && parts.every((q) => q.min <= was) ? was : best; S.cols[g.id] = W;
+  const inner = (q, w) => Math.max(1, Math.floor((w - 2 * PAD) / q.cw)), high = (q, w) => top + Math.ceil(q.n / inner(q, w)) * q.ch + 8;
+  const p = { box: true, by, at: {}, zones: [] }; let y = SP, i = 0;
+  while (i < parts.length) {      // rows of panels; the last ones of a row share what is left of the width
+    const natural = (q) => (q.k === 'n' ? W : Math.max(q.min, Math.min(W, Math.min(q.n, Math.max(2, Math.ceil(Math.sqrt(q.n * q.ch / q.cw * 2.2)))) * q.cw + 2 * PAD)));
+    const row = [parts[i]]; let w = natural(parts[i]);
+    while (i + row.length < parts.length && parts[i].k !== 'n' && w + SP + natural(parts[i + row.length]) <= W) { w += SP + natural(parts[i + row.length]); row.push(parts[i + row.length]); }
+    const more = (W - w) / row.length, h = Math.max(...row.map((q) => high(q, natural(q) + more))); let x = SP;
+    row.forEach((q) => {
+      const qw = natural(q) + more, cols = inner(q, qw), step = (qw - 2 * PAD) / cols;
+      q.list.forEach((n) => { const c = q.at[n.ip]; p.at[n.ip] = { x: x + PAD + (c % cols + 0.5) * step, y: y + top + Math.floor(c / cols) * q.ch + q.big + (q.k === 'a' ? 14 : 2) }; });
+      if (q.head) p.at[q.head.ip] = { x: x + 20, y: y + 16 };
+      p.zones.push({ k: q.k, x, y, w: qw, h, ips: q.list.map((n) => n.ip), name: q.name, head: q.head });
+      x += qw + SP;
+    });
+    y += h + SP; i += row.length;
+  }
+  p.hw = W / 2 + SP; p.hh = y / 2; p.R = Math.sqrt(p.hw * p.hh);
   return p;
 }
 // the middle and the radius of the smallest circle round all of these
@@ -462,6 +536,27 @@ function around(C) {
   let mx = 0, my = 0;
   for (let i = 1; i < 400; i++) { const f = C.reduce((a, b) => (Math.hypot(b.x - mx, b.y - my) + b.r > Math.hypot(a.x - mx, a.y - my) + a.r ? b : a)); mx += (f.x - mx) / (i + 1); my += (f.y - my) / (i + 1); }
   return { x: mx, y: my, r: Math.max(...C.map((c) => Math.hypot(c.x - mx, c.y - my) + c.r)) };
+}
+// How much room hosts and the boxes of several hypervisors need together cannot be told from their areas: three small
+// boxes leave much more unused than one big one. So it is tried out, from tight to wide, until nothing overlaps.
+function fitAreas(g, list) {
+  const key = list.map((n) => n.ip + hvKey(n)).sort().join(), size = list.reduce((t, n) => t + rad(n) * rad(n), 0);
+  const was = S.fit[g.id];
+  if (was && was.key === key && size < was.size * 1.15 && size > was.size * 0.6) return was.R;
+  const rel = S.rel, blocks = S.blocks; let R = Math.max(40, roomFor(list, 6));
+  for (let i = 0; i < 24; i++, R *= 1.07) {
+    S.rel = {}; S.blocks = {};
+    const ms = list.map((n) => Object.assign({}, n));
+    layoutWithAreas({ id: '#', x: 0, y: 0, Rm: R }, ms, true);
+    const bl = Object.entries(S.blocks['#']), out = ms.filter((n) => !bl.some(([k]) => k === hvKey(n)));
+    if (bl.every(([, b]) => Math.hypot(b.dx, b.dy) + b.r * 1.2 <= R + 8) &&
+        out.every((n) => bl.every(([, b]) => Math.hypot(n.x - b.dx, n.y - b.dy) >= b.r * BOX + rad(n) + 2)) &&
+        ms.every((n, k) => ms.every((o, j) => j <= k || Math.hypot(o.x - n.x, o.y - n.y) >= rad(o) + rad(n) + 2))) break;
+  }
+  S.rel = rel; S.blocks = blocks;
+  if (was && was.R > R && was.R < R * 1.3) R = was.R;          // a little too wide is better than everybody moving
+  S.fit[g.id] = { key, size, R };
+  return R;
 }
 function planRing(p, away) {
   const items = away.flatMap(([k]) => p.by[k].map((n) => ({ n, k, w: nameW(n) }))), big = Math.max(...items.map((i) => rad(i.n)));
@@ -515,6 +610,7 @@ function planCircles(p, away) {
   p.R = m.r + 14;
 }
 function layoutStates(g, ms, E, full) {
+  if (g.plan.box) { ms.forEach((n) => { const s = g.plan.at[n.ip]; n.x = g.x - g.hw + s.x; n.y = g.y - g.hh + s.y; }); return; }
   const p = g.plan, list = p.by.n, core = Object.assign({}, g, { x: g.x + p.core.x, y: g.y + p.core.y, R: p.Rc, Rm: p.Rc + (p.dense ? 10 : 0) });
   if (p.dense && !p.areas) {      // close together, each on the place it has had, also after a time on the ring
     // neighbours are looked up in squares of 32: no host here is wider than one, so nine squares are enough
@@ -557,6 +653,14 @@ function stateZones(vis) {
     const said = new Set();
     g.plan.zones.forEach((z) => {
       if (!z.ips.some((ip) => vis.has(ip))) return;
+      if (z.w) {
+        const st = STATES.find((s) => s[0] === z.k), c = st ? st[1] : '#8aa2c8', x = g.x - g.hw + z.x, y = g.y - g.hh + z.y, h = (S.data.hypervisors || []).find((v) => v.name === z.name) || {};
+        const text = st ? NOX.t(st[2]) + ' · ' + total[z.k] : [z.name, h.platform, NOX.t('graph.vms_n', { n: h.vms || z.ips.length })].filter(Boolean).join(' · ');
+        under += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${z.w.toFixed(1)}" height="${z.h.toFixed(1)}" rx="11" fill="${st ? c : '#223252'}" fill-opacity="${st ? 0.05 : 0.9}" stroke="${c}" stroke-opacity="0.5" pointer-events="none"/>`;
+        over += `<text x="${(x + (z.head && vis.has(z.head.ip) ? 36 : 12)).toFixed(1)}" y="${(y + 20).toFixed(1)}" font-size="13" font-weight="600" fill="${st ? c : '#d8e1ec'}" stroke="#0b111a" stroke-width="4" paint-order="stroke" pointer-events="none">${NOX.esc(text)}</text>`;
+        if (z.head) S.areaOf[z.head.ip] = true;
+        return;
+      }
       const [, col, key] = STATES.find((s) => s[0] === z.k);
       let x, y;
       if (z.circle) {
@@ -593,6 +697,13 @@ function prepare(full) {
     // the Internet cloud is wider than the circle its hosts sit in: keep other groups clear of it
     g.Rm = g.internet ? g.R / 1.4 : g.R;
   });
+  G.forEach((g) => {      // boxes keep the size they have had, like circles
+    if (!g.plan || !g.plan.box) return;
+    const was = (!full && S.gB[g.id]) || [0, 0]; g.hw = Math.max(g.plan.hw, was[0]); g.hh = Math.max(g.plan.hh, was[1]);
+    if (was[0]) { g.dx = g.hw - was[0]; g.dy = g.hh - was[1]; }      // grows to the right and down: its hosts stay where they are
+    g.Rneed = Math.sqrt(g.plan.hw * g.plan.hh); g.R = g.Rm = Math.sqrt(g.hw * g.hh);
+  });
+  S.gB = {}; G.forEach((g) => { if (g.hw) S.gB[g.id] = [g.hw, g.hh]; });
   S.gR = {}; G.forEach((g) => { S.gR[g.id] = g.R; });
   const key = G.map((g) => g.id).join(',');
   // groups that have grown push their neighbours aside; otherwise groups stay where they are
@@ -602,6 +713,7 @@ function prepare(full) {
   const rkey = rt ? 'R' + rt.routers.map((r) => r.id + '=' + r.site).sort().join(',') : '';
   const regroup = full || (grown && !rt) || key + rkey !== S.groupsKey || G.some((g) => !pos[g.id]);
   S.groupsKey = key + rkey;
+  G.forEach((g) => { const q = pos[g.id]; if (q && (g.dx || g.dy)) { q.x += g.dx; q.y += g.dy; } });
   // networks named, hidden or shown again in Settings: lay the groups out anew, so no hole is left
   const netsChanged = S.netsKey !== undefined && d.nets_key !== S.netsKey;
   S.netsKey = d.nets_key;
@@ -625,8 +737,8 @@ function prepare(full) {
   placeHubs(G);
   if (G.length) {
     const hubs = S.routed ? Object.values(S.hubs) : [];
-    const xs = G.flatMap((g) => [g.x - g.R, g.x + g.R]).concat(hubs.flatMap((h) => [h.x - 60, h.x + 60]));
-    const ys = G.flatMap((g) => [g.y - g.R - (g.site ? 60 : 24), g.y + g.R + (g.site ? 18 : 0)]).concat(hubs.flatMap((h) => [h.y - 30, h.y + 40]));
+    const xs = G.flatMap((g) => [g.x - halfW(g), g.x + halfW(g)]).concat(hubs.flatMap((h) => [h.x - 60, h.x + 60]));
+    const ys = G.flatMap((g) => [g.y - halfH(g) - (g.site ? 60 : 24), g.y + halfH(g) + (g.site ? 18 : 0)]).concat(hubs.flatMap((h) => [h.y - 30, h.y + 40]));
     S.vb = { x: Math.min(...xs) - 34, y: Math.min(...ys) - 20, w: Math.max(...xs) - Math.min(...xs) + 68, h: Math.max(...ys) - Math.min(...ys) + 48 };
   }
   savePos();
@@ -702,7 +814,8 @@ function render() {
   out += `<rect x="${S.vb.x - S.vb.w * 2}" y="${S.vb.y - S.vb.h * 2}" width="${S.vb.w * 5}" height="${S.vb.h * 5}" fill="url(#grid)" data-bg="1"/><!--sites-->`;
   Object.values(S.groups).forEach((c) => {
     if (!inPick(c.id)) return;
-    out += c.internet ? `<path data-gcircle="${esc(c.id)}" d="${cloudPath(c)}" fill="#1d2e52" fill-opacity="0.85" stroke="#5f82bd" stroke-width="1.5" stroke-dasharray="4 5"/>` :
+    out += c.internet ? `<path data-gcircle="${esc(c.id)}" d="${cloudPath(c)}" fill="#1d2e52" fill-opacity="0.85" stroke="#5f82bd" stroke-width="1.5" stroke-dasharray="4 5"/>` : c.hw ?
+      `<rect data-gcircle="${esc(c.id)}" x="${(c.x - c.hw).toFixed(1)}" y="${(c.y - c.hh).toFixed(1)}" width="${(2 * c.hw).toFixed(1)}" height="${(2 * c.hh).toFixed(1)}" rx="18" fill="#18243a" fill-opacity="0.8" stroke="#3a4f6b" stroke-dasharray="3 6"/>` :
       `<circle data-gcircle="${esc(c.id)}" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${c.R.toFixed(1)}" fill="#18243a" fill-opacity="0.8" stroke="#3a4f6b" stroke-dasharray="3 6"/>`;
   });
   out = out.replace('<!--sites-->', siteAreas());
@@ -727,6 +840,14 @@ function render() {
   const close = !!S.view && 12 * scale >= 15, ownPer = {}; list.forEach((n) => { if (n.dense && n.own) ownPer[n.g] = (ownPer[n.g] || 0) + 1; });
   // dozens of "new" hosts at once in one network is a discovery or a new feed, not news: no blinking
   const newPer = {}; list.forEach((n) => { if (n.new) newPer[n.g] = (newPer[n.g] || 0) + 1; });
+  const roomy = new Set();
+  if (close) {
+    const v0 = curVB(), h = 15 / scale, boxes = [];
+    list.filter((n) => n.dense && n.x > v0.x - 60 && n.x < v0.x + v0.w + 60 && n.y > v0.y - 60 && n.y < v0.y + v0.h + 60).sort((a, b) => rad(b) - rad(a)).forEach((n) => {
+      const w = label(n).length * 4.1 / scale, b = [n.x - w, n.y + rad(n) + 2 / scale, n.x + w, n.y + rad(n) + 2 / scale + h];
+      if (boxes.every((o) => b[2] < o[0] || b[0] > o[2] || b[3] < o[1] || b[1] > o[3])) { boxes.push(b); roomy.add(n.ip); }
+    });
+  }
   list.forEach((n) => {
     const r = rad(n), c = colors(n), dim = !picked(n) || (focus && focus !== n.ip && !neigh.has(n.ip));
     out += n.agg ? `<g data-ip="${esc(n.ip)}" data-agg="1">` :
@@ -747,14 +868,14 @@ function render() {
       (n.hv != null ? `<rect x="${(n.x - Math.min(r, 9)).toFixed(1)}" y="${(n.y - Math.min(r, 9)).toFixed(1)}" width="${(2 * Math.min(r, 9)).toFixed(1)}" height="${(2 * Math.min(r, 9)).toFixed(1)}" rx="2.5" fill="url(#${gid})" stroke="${c.ring}" stroke-width="${c.w}"/>` :
         `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r.toFixed(1)}" fill="url(#${gid})" stroke="${c.ring}" stroke-width="${c.w}"/>`);
     out += levelMark(n, r);
-    const named = (n.dense ? close || (n.own && ownPer[n.g] <= 12) : !small) || n.agg || n.svc || n.ip === focus || neigh.has(n.ip) || n.ip === S.sel || (found && found.has(n.ip)) || n.att_out || n.att_in || (!n.dense && r * scale > 9);
-    if (!named) { out += `</g>${n.agg ? '</g>' : '</a>'}`; return; }
-    out += `<text x="${n.x.toFixed(1)}" y="${(n.y + r + (n.att_out && n.lvl_out > 2 ? 28 : 15)).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="500" fill="${n.agg ? '#a3c2f0' : '#d8e1ec'}" stroke="#0b111a" stroke-width="3.5" paint-order="stroke">${esc(n.agg && n.ip === '0.0.0.0' ? NOX.t('graph.inet_other') : label(n) + (n.signers > 1 && !n.m365 ? ' · ' + NOX.t('graph.users_n', { n: NOX.num(n.signers) }) : ''))}</text></g>${n.agg ? '</g>' : '</a>'}`;
+    const named = (n.dense ? roomy.has(n.ip) || (!close && n.own && ownPer[n.g] <= 12) : !small) || n.agg || n.svc || n.ip === focus || neigh.has(n.ip) || n.ip === S.sel || (found && found.has(n.ip)) || n.att_out || n.att_in || (!n.dense && r * scale > 9);
+    if (!named || (S.areaOf[n.ip] && S.groups[n.g] && S.groups[n.g].hw)) { out += `</g>${n.agg ? '</g>' : '</a>'}`; return; }
+    out += `<text x="${n.x.toFixed(1)}" y="${(n.y + r + (n.att_out && n.lvl_out > 2 ? 28 : n.dense && close ? 14 / scale : 15)).toFixed(1)}" text-anchor="middle" font-size="${n.dense && close ? (13 / scale).toFixed(2) : 12}" font-weight="500" fill="${n.agg ? '#a3c2f0' : '#d8e1ec'}" stroke="#0b111a" stroke-width="${n.dense && close ? (3 / scale).toFixed(2) : 3.5}" paint-order="stroke">${esc(n.agg && n.ip === '0.0.0.0' ? NOX.t('graph.inet_other') : (n.panel && label(n).length > 17 && n.ip !== focus && n.ip !== S.sel ? label(n).slice(0, 16) + '…' : label(n)) + (n.signers > 1 && !n.m365 ? ' · ' + NOX.t('graph.users_n', { n: NOX.num(n.signers) }) : ''))}</text></g>${n.agg ? '</g>' : '</a>'}`;
   });
   out += zones[1];
   Object.values(S.groups).forEach((c) => {
     if (!inPick(c.id)) return;
-    out += `<text x="${c.x.toFixed(1)}" y="${(c.y - (c.internet ? c.Rm * 1.35 : c.R) - 8).toFixed(1)}" text-anchor="middle" font-size="13" font-weight="600" fill="${c.internet ? '#a3c2f0' : '#8296b0'}" stroke="#0b111a" stroke-width="5" paint-order="stroke" font-family="JetBrains Mono, monospace">${esc(c.internet ? NOX.t('graph.internet') : (S.outlined.has(c.site) ? c.id + ' · ' + shortName(c) : c.label))}</text>`;
+    out += `<text x="${c.x.toFixed(1)}" y="${(c.y - (c.internet ? c.Rm * 1.35 : halfH(c)) - 8).toFixed(1)}" text-anchor="middle" font-size="13" font-weight="600" fill="${c.internet ? '#a3c2f0' : '#8296b0'}" stroke="#0b111a" stroke-width="5" paint-order="stroke" font-family="JetBrains Mono, monospace">${esc(c.internet ? NOX.t('graph.internet') : (S.outlined.has(c.site) ? c.id + ' · ' + shortName(c) : c.label))}</text>`;
   });
   const svg = $('svg');
   const v = curVB();
@@ -800,9 +921,7 @@ function link(a, b, c, byCat, attack, lvl, unusual, touch, focus, age) {
 function gwPoint(gid, rid) {
   const g = S.groups[gid], h = S.hubs[rid];
   if (!g) return null;
-  if (!h) return { x: g.x, y: g.y - g.R };
-  const dx = h.x - g.x, dy = h.y - g.y, d = Math.hypot(dx, dy) || 1, r = g.internet ? g.Rm * 1.05 : g.R;
-  return { x: g.x + dx / d * r, y: g.y + dy / d * r };
+  return h ? rim(g, h) : { x: g.x, y: g.y - halfH(g) };
 }
 function routedLinks(E, rt, lit) {
   const esc = NOX.esc, via = {}, siteR = {}; rt.routers.forEach((r) => { siteR[r.id] = r.site; });
@@ -813,11 +932,11 @@ function routedLinks(E, rt, lit) {
     via[p.a + '|' + p.b] = way; via[p.b + '|' + p.a] = way.slice().reverse();
   });
   const segs = {}, gwUsed = {}, unknown = {};
-  const facing = (g, o) => { const dx = o.x - g.x, dy = o.y - g.y, d = Math.hypot(dx, dy) || 1, r = g.internet ? g.Rm * 1.05 : g.R; return { x: g.x + dx / d * r, y: g.y + dy / d * r }; };
+  const facing = rim;
   // the middle of a line of unknown path, moved out of any other network it would cross
   const around = (p, q, ends) => {
     const m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }, dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1;
-    const others = Object.values(S.groups).filter((g) => !ends.includes(g.id)), free = (o) => others.every((g) => Math.hypot(g.x - o.x, g.y - o.y) > g.R + 16);
+    const others = Object.values(S.groups).filter((g) => !ends.includes(g.id)), free = (o) => others.every((g) => !holds(g, o.x, o.y, 16));
     for (let k = 0; k <= 40; k++) for (const w of [1, -1]) { const o = { x: m.x - dy / d * k * 20 * w, y: m.y + dx / d * k * 20 * w }; if (free(o)) return o; }
     return m;
   };
@@ -1000,12 +1119,14 @@ function hvAreas(only) {
   const esc = NOX.esc, cl = {}, info = {};
   (S.data.hypervisors || []).forEach((h) => { info[h.name] = h; });
   S.data.nodes.forEach((n) => {
-    const k = hvKey(n); if (!k || n.out || n.x == null || (only && !inPick(n.g))) return;
+    const k = hvKey(n); if (!k || n.out || n.x == null || (S.groups[n.g] && S.groups[n.g].hw) || (only && !inPick(n.g))) return;
     (cl[n.g + '|' + k] = cl[n.g + '|' + k] || { name: k, g: n.g, ms: [] }).ms.push(n);
   });
   S.areaOf = {};
   let out = '';
   Object.values(cl).forEach((c) => {
+    // where hosts stand close together a box has room of its own only if it holds at least two
+    if (c.ms.length < 2 && (S.groups[c.g] || {}).plan) return;
     const pad = 14;
     const x0 = Math.min(...c.ms.map((n) => n.x - rad(n))) - pad, x1 = Math.max(...c.ms.map((n) => n.x + rad(n))) + pad;
     const y0 = Math.min(...c.ms.map((n) => n.y - rad(n))) - pad - 6, y1 = Math.max(...c.ms.map((n) => n.y + rad(n) + 16)) + pad;
@@ -1020,7 +1141,7 @@ function hvAreas(only) {
 }
 
 let frame = 0;
-function fresh() { S.gpos = {}; S.gposR = {}; S.rel = {}; S.core = {}; S.gR = {}; S.gLaid = {}; S.view = null; }      // lay everything out anew
+function fresh() { S.gpos = {}; S.gposR = {}; S.rel = {}; S.core = {}; S.gR = {}; S.gLaid = {}; S.fit = {}; S.gB = {}; S.slots = {}; S.cols = {}; S.view = null; }      // lay everything out anew
 function renderSoon() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; render(); }); }
 
 function renderTip() {
@@ -1134,7 +1255,7 @@ function renderFilters() {
   fill($('inet'), [['top', 'graph.inet_top'], ['net16', 'graph.inet_net16'], ['hidden', 'graph.inet_hidden']]
     .map(([v, k]) => `<option value="${v}">${esc(NOX.t('graph.internet') + ': ' + NOX.t(k))}</option>`).join(''));
   $('inet').value = S.inet;
-  fill($('byState'), ['off', 'ring', 'separate'].map((v) => `<option value="${v}">${esc(NOX.t('graph.by_state') + ': ' + NOX.t('graph.by_state_' + v))}</option>`).join(''));
+  fill($('byState'), ['off', 'ring', 'separate', 'panels'].map((v) => `<option value="${v}">${esc(NOX.t('graph.by_state') + ': ' + NOX.t('graph.by_state_' + v))}</option>`).join(''));
   $('byState').value = S.by;
   $('showMon').classList.toggle('on', S.showMon);
   const bl = d.baseline || {}, on = $('onlyNew');
@@ -1317,7 +1438,7 @@ function bindZoom() {
     const c = ev.target.closest('[data-gcircle]');
     const g = c && S.groups[c.dataset.gcircle];
     if (!g) return;
-    setView({ x: g.x - g.R - 30, y: g.y - g.R - 40, w: (g.R + 30) * 2, h: (g.R + 40) * 2 });
+    setView({ x: g.x - halfW(g) - 30, y: g.y - halfH(g) - 40, w: (halfW(g) + 30) * 2, h: (halfH(g) + 40) * 2 });
   });
   $('resetZoom').onclick = () => { S.view = null; render(); };
 }
@@ -1328,9 +1449,9 @@ function pickGroup(id) {   // choosing a group also zooms to it
   if (id.startsWith('site:')) {
     const gs = Object.values(S.groups).filter((c) => c.site === id.slice(5)); if (!gs.length) { S.view = null; render(); return; }
     gs.push(...Object.values(S.nodes).filter((n) => n.m365 && n.site === id.slice(5)).map((n) => ({ x: n.x, y: n.y, R: 60 })));      // its tenant, over in the Internet
-    const x0 = Math.min(...gs.map((c) => c.x - c.R)), x1 = Math.max(...gs.map((c) => c.x + c.R)), y0 = Math.min(...gs.map((c) => c.y - c.R)), y1 = Math.max(...gs.map((c) => c.y + c.R));
+    const x0 = Math.min(...gs.map((c) => c.x - halfW(c))), x1 = Math.max(...gs.map((c) => c.x + halfW(c))), y0 = Math.min(...gs.map((c) => c.y - halfH(c))), y1 = Math.max(...gs.map((c) => c.y + halfH(c)));
     setView({ x: x0 - 50, y: y0 - 70, w: x1 - x0 + 100, h: y1 - y0 + 110 });
-  } else if (g && id !== 'all') setView({ x: g.x - g.R - 30, y: g.y - g.R - 40, w: (g.R + 30) * 2, h: (g.R + 40) * 2 });
+  } else if (g && id !== 'all') setView({ x: g.x - halfW(g) - 30, y: g.y - halfH(g) - 40, w: (halfW(g) + 30) * 2, h: (halfH(g) + 40) * 2 });
   else { S.view = null; render(); }
 }
 
@@ -1410,7 +1531,7 @@ function bind() {
   $('liveLabel').textContent = NOX.t('graph.live');
   try {
     S.inet = localStorage.getItem('aunox.inet') || 'top'; S.showMon = !!localStorage.getItem('aunox.mon'); S.routed = !!localStorage.getItem('aunox.routed');
-    const by = localStorage.getItem('aunox.bystate'); if (['off', 'ring', 'separate'].includes(by)) S.by = by;
+    const by = localStorage.getItem('aunox.bystate'); if (['off', 'ring', 'separate', 'panels'].includes(by)) S.by = by;
     const f = JSON.parse(localStorage.getItem('aunox.filters') || '{}'); S.hideCats = new Set(f.cats || []); S.hideWebInet = !!f.webInet;
   } catch (e) { /* optional */ }
   loadPos(); bind(); bindZoom();

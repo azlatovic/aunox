@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 - 2026-12-28
+- "Group by state" has a fourth choice, Panels: every network is a rounded rectangle with its hosts in rows, one panel for the normal ones, one for each hypervisor with its virtual machines, and one each for attack, unusual and new while there are any. It works in both views, with and without "Through routers". Off, Ring and Separate look as before.
+- In Panels a host keeps its place when others come, go or change state. More than 40 hosts in one panel stand close together and show their names when you zoom in or point at them.
+
+## 0.9.1 - 2026-12-28
+- Group by state: hypervisors with a single normal virtual machine no longer cover other hosts, and several hypervisors in one network always get enough room.
+- Names of hosts that stand close together no longer cover each other when you zoom in: as many are shown as there is room for.
+
 ## 0.9.0 - 2026-12-27
 - "Group by state" on the graph (Off, Ring, Separate): hosts under attack, unusual or new stand apart from the normal ones, on a ring around them or each state in a circle of its own, with the number of hosts. The browser remembers the choice; Ring is the default.
 - More than 20 normal hosts in a network move closer together and show their names when you zoom in or point at them. Networks with many hosts are arranged much faster.
