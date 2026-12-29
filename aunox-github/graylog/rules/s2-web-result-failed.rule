@@ -1,6 +1,0 @@
-rule "aunox: web login failed"
-when
-  has_field("graph_kind") && to_string($message.graph_kind) == "web" && !has_field("graph_ok")
-then
-  set_field("graph_ok", false);
-end
