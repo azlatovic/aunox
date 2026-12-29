@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.14.0 - 2026-12-29
+- Two content packs instead of four. Pack 1 for the Graylog that receives NetFlow, pack 2 for the one with the logs: it sends them to aunox, brings the input for the alarms and, with recipients, the alerts that send mail. One Graylog gets both. Installed packs keep working; before you install pack 2 on a Graylog that has "Aurum NOX events", "alarms" or "mail", uninstall those there.
+
 ## 0.13.0 - 2026-12-29
 - Ports are shown with their protocol, in every list: `443/tcp`, `21116/tcp+udp`, `ping`, and other ICMP as `icmp type/code`. Traffic recorded before this update, other than that of the last hour, shows the port alone until it is older than the chosen period.
 

@@ -113,6 +113,29 @@ def test_everything_unusual_becomes_normal_but_not_what_came_later(tmp_path):
     assert saved == 2
 
 
+def test_one_pack_for_the_graylog_with_the_logs(tmp_path):
+    st, c = make(tmp_path)
+    st.engine.outputs = None
+    c.post("/api/setup", json={"password": "long-enough-pw"})
+    get = lambda: c.get("/api/contentpack/logs?host=10.20.1.5").json()
+    kinds = lambda p: [e["type"]["name"] for e in p["entities"]]
+    assert c.get("/api/contentpack/logs").status_code == 400                        # which Graylog?
+    g = {"enabled": True, "host": "10.20.1.8", "port": 12203, "protocol": "http", "min_level": 2}
+    c.post("/api/settings/outputs", json={"graylog": g})
+    p = get()
+    assert p["rev"] == 1 and {x["name"]: x["default_value"] for x in p["parameters"]} == {"AUNOX_HOST": "10.20.1.5", "AUNOX_PORT": 12201}
+    assert kinds(p).count("input") == kinds(p).count("stream") == kinds(p).count("output") == 1 and "notification" not in kinds(p)
+    c.post("/api/settings/outputs", json={"graylog": {**g, "min_level": 3}})
+    assert get() == p                                                               # nothing in it has changed
+    c.post("/api/settings/outputs", json={"graylog": {**g, "mail_to": "a@example.com"}})
+    q = get()
+    assert q["rev"] == 2 and q["id"] == p["id"] and kinds(q).count("event_definition") == 5 and kinds(q).count("notification") == 1
+    ids = [e["id"] for e in q["entities"]]
+    assert len(ids) == len(set(ids))
+    c.post("/api/settings/outputs/graylog/key")
+    assert get()["rev"] == 3
+
+
 def test_the_key_for_alarms_stays_secret(tmp_path):
     st, c = make(tmp_path)
     st.engine.outputs = None

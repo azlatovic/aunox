@@ -28,14 +28,17 @@ function renderOutputs() {
   const http = () => { const on = $('ogProto').value === 'http'; $('ogHttp').hidden = !on; $('ogPlain').hidden = on; };
   http();
   $('ogProto').onchange = () => { http(); if ($('ogProto').value === 'http' && $('ogPort').value === '12201') $('ogPort').value = 12203; };
-  $('dlAlarms').onclick = async (ev) => {      // the pack must fit the port on the page
+  // pack 2 and "Send alarms" below are about the same Graylog: one address, shown in both places
+  const own = () => { $('g2Own').hidden = $('g2Host').value.trim() !== 'graylog'; };
+  $('g2Host').value = g.host; own();
+  $('g2Host').oninput = () => { $('ogHost').value = $('g2Host').value; $('ogOn').checked = !!$('g2Host').value.trim(); own(); };
+  $('ogHost').oninput = () => { $('g2Host').value = $('ogHost').value; own(); };
+  $('dlLogs').onclick = async (ev) => {
     ev.preventDefault();
-    try { await save(); await again(); location.href = '/api/contentpack/alarms'; } catch (e) { say(e.message, true); }
-  };
-  $('dlMail').onclick = async (ev) => {
-    ev.preventDefault();
-    if (!$('ogMailTo').value.trim()) { say(t('set.mail_who'), true); return; }
-    try { await save(); await again(); say(''); location.href = '/api/contentpack/mail'; } catch (e) { say(e.message, true); }
+    if (!$('g2Host').value.trim()) { say(t('set.g2_need'), true); $('g2Host').focus(); return; }
+    $('ogOn').checked = true;
+    if ($('ogProto').value !== 'http') { $('ogProto').value = 'http'; $('ogPort').value = 12203; }
+    try { await save(); await again(); say(t('set.g2_next')); location.href = '/api/contentpack/logs?host=' + encodeURIComponent($('packHost').value.trim()) + '&port=' + SET.ports.events; } catch (e) { say(e.message, true); }
   };
   $('newKey').onclick = async () => {
     if ($('newKey').dataset.sure !== '1') { $('newKey').dataset.sure = '1'; $('newKey').textContent = t('set.out_newkey_sure'); $('keyMsg').textContent = t('set.out_newkey_text'); return; }
@@ -48,7 +51,7 @@ function renderOutputs() {
     await NOX.post('/api/settings/outputs', { graylog: { enabled: $('ogOn').checked, host: $('ogHost').value, port: $('ogPort').value, protocol: $('ogProto').value, min_level: $('ogLevel').value, mail_to: $('ogMailTo').value },
       webhook: { enabled: $('owOn').checked, url: $('owUrl').value, min_level: $('owLevel').value } });
   };
-  const say = (msg, bad) => { $('outMsg').textContent = msg; $('outMsg').className = bad ? 'err' : 'ok'; };
+  const say = (msg, bad) => ['outMsg', 'g2Msg'].forEach((k) => { $(k).textContent = msg; $(k).className = bad ? 'err' : 'ok'; });
   const again = async () => { SET = await NOX.api('/api/settings'); renderOutputs(); };
   $('saveOut').onclick = async () => { try { await save(); await again(); say(t('set.saved')); } catch (e) { say(e.message, true); } };
   document.querySelectorAll('[data-test]').forEach((b) => { b.onclick = async () => {

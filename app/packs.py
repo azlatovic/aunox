@@ -8,8 +8,9 @@ Events pack: pipeline rules that set graph_* fields (logins, DHCP),
 
 The container's address and port are pack parameters; the download from the
 setup page fills them in as defaults, the admin can still change them in
-Graylog's install dialog. The alarms pack is the input for the alarms of aunox (with a key), the mail pack the
-alerts and the notification that turn them into mail.
+Graylog's install dialog. The settings page offers two: flows, for the Graylog that receives NetFlow, and logs, for the one
+with the logs, which also takes the alarms and sends the mail: events + alarms (an input with a key) + mail in one.
+The installer and mail.sh put the three parts into the Graylog they made one by one.
 """
 
 from __future__ import annotations
@@ -260,4 +261,16 @@ def mail_pack(to: list[str], rev: int = 0) -> dict:
                  "Alerts for attacks, faults and silence of Aurum NOX, and the mail notification they use. Graylog needs a mail server in its "
                  "own configuration (transport_email_*), and aunox must send its alarms to this Graylog.", entities, "", 0, rev=MAIL_REV * 1000 + rev)
     pack["parameters"] = []
+    return pack
+
+
+def logs_pack(host: str, port: int, key: str, alarm_port: int, to: list[str]) -> dict:
+    """Everything for the Graylog that holds the logs. A secret, like alarms_pack. The caller sets the revision."""
+    pack = events_pack(host, port)
+    pack.update(id=_id("pack-logs"), name="Aurum NOX logs and alarms", rev=1,
+                summary=f"Logs to Aurum NOX, its alarms back, mail about them (v{__version__})",
+                description=pack["description"].replace("Install on every Graylog that holds such logs. ", "")
+                + " Also the input for the alarms of aunox" + (" and alerts that send mail." if to else ".")
+                + " Contains the key of that input: delete the file after installing it.")
+    pack["entities"] += alarms_pack(key, 1, alarm_port)["entities"] + (mail_pack(to)["entities"] if to else [])
     return pack

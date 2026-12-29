@@ -77,7 +77,9 @@ DEFAULTS: dict[str, Any] = {
         # http: delivered only when Graylog answers 202; key: made by aunox, carried by the content pack "alarms"
         "graylog": {"enabled": False, "host": "", "port": 12203, "protocol": "http", "min_level": 2, "key": "", "key_rev": 0,
                     # mail_to: who gets the mails of the content pack "mail"; url: this page, for links in alarms
-                    "mail_to": [], "mail_rev": 0, "url": ""},
+                    "mail_to": [], "mail_rev": 0, "url": "",
+                    # the content pack "logs" as it was downloaded last: Graylog wants a new number for every change
+                    "pack_hash": "", "pack_rev": 0},
         "webhook": {"enabled": False, "url": "", "min_level": 3},
     },
     # learned normal traffic: after learn_days, traffic never seen before is "new behaviour"

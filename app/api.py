@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import hashlib
 import json
 import re
 import time
@@ -447,7 +448,7 @@ def create_app(state) -> FastAPI:
             to = g["mail_to"] if "mail_to" in g else was.get("mail_to") or []
             to = [x for x in re.split(r"[\s,;]+", to if isinstance(to, str) else " ".join(map(str, to))) if x]
             out = {"graylog": {"enabled": bool(g.get("enabled")), "host": str(g.get("host", "")).strip()[:253], "port": int(g.get("port") or 12203),
-                               "key": was.get("key", ""), "key_rev": was.get("key_rev", 0),
+                               "key": was.get("key", ""), "key_rev": was.get("key_rev", 0), "pack_hash": was.get("pack_hash", ""), "pack_rev": was.get("pack_rev", 0),
                                "mail_to": to, "mail_rev": int(was.get("mail_rev") or 0) + (to != (was.get("mail_to") or [])),
                                "url": str(request.base_url).rstrip("/"),        # as the administrator reached it: for links in alarms
                                "protocol": g.get("protocol") if g.get("protocol") in ("tcp", "udp") else "http", "min_level": int(g.get("min_level", 2))},
@@ -531,13 +532,23 @@ def create_app(state) -> FastAPI:
                 _new_key()
                 state.settings.save()
             pack = packs.alarms_pack(g["key"], int(g["key_rev"]), int(g["port"]))
+        elif role == "logs":
+            g = state.settings.data["outputs"]["graylog"]
+            if not g["enabled"] or g["protocol"] != "http":
+                raise HTTPException(400, "enter the address of this Graylog and save first")
+            pack = packs.logs_pack(host, port or int(s["ports"]["events"]), g["key"], int(g["port"]), g.get("mail_to") or [])
+            digest = hashlib.sha256(json.dumps(pack, sort_keys=True).encode()).hexdigest()[:16]
+            if digest != g.get("pack_hash"):
+                g.update(pack_hash=digest, pack_rev=int(g.get("pack_rev") or 0) + 1)
+                state.settings.save()
+            pack["rev"] = g["pack_rev"]
         elif role == "mail":
             g = state.settings["outputs"]["graylog"]
             if not g.get("mail_to"):
                 raise HTTPException(400, "enter who gets the mail and save first")
             pack = packs.mail_pack(g["mail_to"], int(g.get("mail_rev") or 0))
         else:
-            raise HTTPException(404, "role is flows, events, alarms or mail")
+            raise HTTPException(404, "role is flows, logs, events, alarms or mail")
         return Response(json.dumps(pack, indent=2), media_type="application/json",
                         headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="aunox-{role}.json"'})
 

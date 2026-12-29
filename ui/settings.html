@@ -35,16 +35,21 @@
     </div>
     <div class="grid2">
       <div class="card" style="background:#0b111a">
-        <h3 data-t="set.flows_pack">Flows (NetFlow)</h3>
-        <p class="muted" style="font-size:13px;line-height:1.5;margin:0 0 10px" data-t="set.flows_pack_text">Install on the Graylog that receives NetFlow from your routers. Sends every flow to</p>
-        <p class="mono" id="flowsPort" style="margin:0 0 10px"></p>
-        <a class="btn primary" id="dlFlows" download data-t="set.download">Download content pack</a>
+        <h3>1 · <span data-t="set.flows_pack">NetFlow</span></h3>
+        <p class="muted" style="font-size:13px;line-height:1.5;margin:0 0 10px"><span data-t="set.flows_pack_text">For the Graylog that receives NetFlow. Sends every flow to</span> <span class="mono" id="flowsPort"></span></p>
+        <a class="btn primary" id="dlFlows" download data-t="set.dl1">Download pack 1</a>
       </div>
       <div class="card" style="background:#0b111a">
-        <h3 data-t="set.events_pack">Logs (logins, DHCP, detector)</h3>
-        <p class="muted" style="font-size:13px;line-height:1.5;margin:0 0 10px" data-t="set.events_pack_text">Install on every Graylog that holds logs of your servers and network devices. Sends every log once; aunox takes the logins and DHCP leases, the detector gets all of them. To</p>
-        <p class="mono" id="eventsPort" style="margin:0 0 10px"></p>
-        <a class="btn primary" id="dlEvents" download data-t="set.download">Download content pack</a>
+        <h3>2 · <span data-t="set.logs_pack">Logs and alarms</span></h3>
+        <p class="muted" style="font-size:13px;line-height:1.5;margin:0 0 10px"><span data-t="set.logs_pack_text">For the Graylog with your logs.</span> <span class="mono" id="eventsPort"></span></p>
+        <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;align-items:center;font-size:13px;color:#b6c2d2;margin:0 0 10px">
+          <label for="g2Host" data-t="set.g2_host">Address of that Graylog</label><input type="text" id="g2Host" class="mono" placeholder="graylog.example.com" autocomplete="off">
+          <label for="ogMailTo" data-t="set.mail_to">Mail to (optional)</label><input type="text" id="ogMailTo" class="mono" placeholder="name@example.com" autocomplete="off">
+        </div>
+        <p id="g2Own" class="muted" style="font-size:13px;margin:0 0 10px" data-t="set.g2_own" hidden></p>
+        <div class="row"><a class="btn primary" id="dlLogs" download data-t="set.dl2">Download pack 2</a>
+        <button class="btn" data-test="graylog" data-t="set.out_test">Send a test</button> <span id="g2Msg" style="font-size:13px" aria-live="polite"></span></div>
+        <p class="muted" style="font-size:12px;line-height:1.5;margin:10px 0 0"><span data-t="set.logs_only_text">One more Graylog with logs?</span> <a id="dlEvents" download data-t="set.logs_only">Logs only</a></p>
       </div>
     </div>
   </section>
@@ -76,13 +81,8 @@
     </div>
     <div class="outnote" id="ogHttp">
       <p data-t="set.out_http">With HTTP an alarm counts as delivered only when Graylog confirms it; until then it waits here and is tried again for a day. The input for it comes as a content pack: save, download, then upload and install it in Graylog. The file contains a key. Do not pass it on, and delete it after installing.</p>
-      <div class="row"><a class="btn small" id="dlAlarms" download data-t="set.out_pack">Download input for Graylog</a>
+      <div class="row">
       <button class="btn small" id="newKey" data-t="set.out_newkey">New key</button><span id="keyMsg" style="font-size:13px"></span></div>
-    </div>
-    <div class="outnote" id="ogMail">
-      <p data-t="set.mail_text">Mail is sent by Graylog.</p>
-      <div class="row"><label><span data-t="set.mail_to">Mail to</span> <input type="text" id="ogMailTo" class="mono" style="width:300px" placeholder="name@example.com" autocomplete="off"></label>
-      <a class="btn small" id="dlMail" download data-t="set.mail_pack">Download mail alerts for Graylog</a></div>
     </div>
     <p class="outnote" id="ogPlain" data-t="set.out_plain" hidden>TCP and UDP do not say whether Graylog has the alarm: some may get lost.</p>
     <div class="out">

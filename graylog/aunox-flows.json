@@ -3,7 +3,7 @@
   "id": "ead1044d-3936-50b6-b637-c05a642fd868",
   "rev": 1,
   "name": "Aurum NOX flows",
-  "summary": "NetFlow records to Aurum NOX (v0.13.0)",
+  "summary": "NetFlow records to Aurum NOX (v0.14.0)",
   "description": "Sends every NetFlow record over GELF UDP to Aurum NOX. Install on the Graylog that receives NetFlow. Nothing is changed in existing streams; uninstall removes the stream and the output.",
   "vendor": "Aurum NOX (aunox)",
   "url": "https://github.com/azlatovic/aunox",

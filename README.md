@@ -110,19 +110,24 @@ Instead of the command above you can also use:
 Open `http://<address>:8090`:
 
 1. **Site and admin password.**
-2. **Connect Graylog.** Download the two content packs from the settings page
-   (they already contain this container's address) and in Graylog go to
-   System → Content Packs → Upload → Install:
-   - `aunox-flows` on the Graylog that receives NetFlow;
-   - `aunox-events` on every Graylog that holds SSH, Proxmox, MikroTik or web
-     login logs, or MikroTik DHCP logs.
-   Graylog creates the new streams **paused**: open Streams and click
-   **Start stream** on `aunox flows` / `aunox events`. The feed counters on the
-   settings page then move within seconds.
-3. **Alarms to Graylog (optional).** Settings → Send alarms: switch Graylog on, enter its
-   address, port 12203 and GELF HTTP, save. **Download input for Graylog**, install that pack in
-   Graylog too, and delete the file: it contains a key. **Send a test** shows whether it works.
-4. **Name your networks** on the Objects page.
+2. **Connect Graylog.** The settings page has two content packs:
+
+   | You have | Pack 1, NetFlow | Pack 2, Logs and alarms |
+   |---|---|---|
+   | one Graylog for everything | there | there too |
+   | one Graylog for NetFlow, another for logs | on the NetFlow one | on the one with the logs |
+   | one Graylog with NetFlow only | there | there too |
+
+   Pack 2 sends the logs to aunox, takes its alarms back and mails them. Before you download it, enter the
+   address of that Graylog and, if you want mail, the recipients. It holds a key: delete the file after installing.
+
+   In Graylog: System → Content Packs → Upload → Install. Graylog creates the new streams **paused**: open
+   Streams and click **Start stream** on `aunox flows` / `aunox events`. The counters on the settings page then
+   move within seconds, and **Send a test** shows whether alarms arrive.
+
+   A Graylog that `--with-graylog` installed has all of this already. More Graylogs with logs get the pack
+   behind the link **Logs only**.
+3. **Name your networks** on the Objects page.
 
 ### Later
 
@@ -131,8 +136,8 @@ program stays in `/opt/aunox.bak-<time>`.
 
 **Alarms by mail** are sent by Graylog. With a Graylog installed by aunox run
 `sudo bash /opt/aunox/deploy/mail.sh`: it asks for your mail server and the recipients, installs the alerts
-and sends a test mail. With your own Graylog set `transport_email_*` in its `server.conf`, then in aunox
-Settings → Send alarms enter **Mail to**, **Download mail alerts for Graylog** and install that pack.
+and sends a test mail. With your own Graylog set `transport_email_*` in its
+`server.conf`; the alerts come with pack 2 if you entered recipients.
 
 | Mail | When |
 |---|---|
@@ -205,8 +210,9 @@ output at its port 12210/udp and set `GELF_HOST` for the findings.
 
 | Pack | Creates in Graylog | Changes existing objects |
 |---|---|---|
-| `aunox-flows` | stream "aunox flows" (messages with `nf_src_address`), GELF UDP output | no |
-| `aunox-events` | 16 pipeline rules `aunox: …`, pipeline "aunox events" on the Default Stream, stream "aunox events", GELF UDP output | no; messages stay in the Default Stream |
+| `aunox-flows` (pack 1) | stream "aunox flows" (messages with `nf_src_address`), GELF UDP output | no |
+| `aunox-logs` (pack 2) | all of `aunox-events`, input "aunox alarms" (GELF HTTP, port 12203, asks for a key), with recipients also 5 alerts and the notification "aunox mail" | no |
+| `aunox-events` (logs only) | 16 pipeline rules `aunox: …`, pipeline "aunox events" on the Default Stream, stream "aunox events", GELF UDP output | no; messages stay in the Default Stream |
 
 The login rules recognise OpenSSH, Proxmox web, MikroTik (VPN, admin, failed)
 and three web applications by their log names; adapt `graylog/rules/` to your
