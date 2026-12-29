@@ -1,0 +1,7 @@
+rule "aunox: mikrotik tenant"
+when
+  has_field("graph_kind") && to_string($message.graph_kind) == "netdev"
+then
+  let t = regex("^([a-z0-9]+)-", to_string($message.graph_target_name), ["tenant"]);
+  set_field("graph_tenant", to_string(t["tenant"]));
+end

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aurum NOX · host</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="row" style="gap:16px">
+      <a class="btn" href="/" data-t="host.back">← Network graph</a>
+      <span id="dot" style="width:44px;height:44px;border-radius:50%;flex:none"></span>
+      <div>
+        <h1 id="name" style="margin:0;font-size:24px;font-weight:700;color:#eef3f8">…</h1>
+        <div class="mono muted" id="ident" style="font-size:13px"></div>
+      </div>
+    </div>
+    <div class="row" id="badges"></div>
+  </header>
+
+  <div class="filters">
+    <span class="lbl" data-t="graph.period">Period</span>
+    <span id="windows" class="filters"></span>
+    <span class="muted" id="clock" style="font-size:13px;margin-left:8px"></span>
+  </div>
+
+  <section class="kpis" id="kpis"></section>
+
+  <section class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:8px">
+      <h3 id="chartTitle"></h3>
+      <div class="row" id="chartLegend" style="gap:16px;font-size:12px;color:#b6c2d2">
+        <span class="row" style="gap:6px"><i style="width:16px;height:3px;background:#5aa9ff;display:inline-block"></i><span data-t="host.conns_per_step">Connections</span></span>
+        <span class="row" style="gap:6px"><i style="width:16px;height:8px;background:#2dd4bf;opacity:.35;display:inline-block"></i><span data-t="host.bandwidth_avg">Bandwidth (average)</span></span>
+        <span class="row" style="gap:6px"><i style="width:16px;height:0;border-top:2px dotted #2dd4bf;display:inline-block"></i><span data-t="host.bandwidth_peak">Peak</span></span>
+        <span class="row" style="gap:6px"><i style="width:3px;height:12px;background:#ff5a5f;display:inline-block"></i><span data-t="host.attack">Attack</span></span>
+      </div>
+    </div>
+    <svg id="chart" viewBox="0 0 1000 230" style="display:block;width:100%;height:auto" role="img"></svg>
+  </section>
+
+  <div class="layout" style="align-items:flex-start">
+    <main style="gap:16px">
+      <section class="card">
+        <h3 id="peersTitle" data-t="host.talks_to">Talks to</h3>
+        <div style="overflow-x:auto"><table id="peers"></table></div>
+      </section>
+      <section class="card">
+        <h3 id="portsTitle" data-t="host.ports">Ports and protocols</h3>
+        <div id="ports"></div>
+      </section>
+    </main>
+    <aside style="flex:1 1 340px;gap:16px">
+      <section class="card" id="problemsCard">
+        <h3 id="problemsTitle" data-t="host.problems">Problems</h3>
+        <div id="problems"></div>
+      </section>
+      <section class="card" id="findCard" hidden>
+        <h3 data-t="find.title">Unusual in the logs</h3>
+        <div id="finds"></div>
+      </section>
+      <section class="card">
+        <h3 data-t="host.events">Events</h3>
+        <div id="events"></div>
+      </section>
+    </aside>
+  </div>
+</div>
+<script src="/static/common.js"></script>
+<script src="/static/host.js"></script>
+</body>
+</html>

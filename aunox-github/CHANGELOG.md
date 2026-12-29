@@ -1,0 +1,113 @@
+# Changelog
+
+## 0.11.4 - 2026-12-29
+- After a scan or a burst of unusual traffic the drawing stayed stretched: networks became small again, but stood where they had been pushed. Now everything is laid out anew by itself, once, when that makes the drawing clearly smaller: ten minutes after it has calmed down, right after you mark unusual traffic as normal, and when the page is opened. Not while you are zoomed in or pointing at something. All views.
+- Ring and Separate: the virtual machines of a hypervisor stand in rows in a box that is only as big as they need, and the other hosts close around it. Before, a wide empty belt around the box pushed them into a ring at the edge.
+
+## 0.11.3 - 2026-12-28
+- A scan with nmap no longer draws addresses where nobody is. Refused connections, lone ACK packets (nmap sends them to find hosts), pings without an answer and one-way UDP used to count as answered. Now they make neither a host nor new behaviour; the alarm still counts every address, and traffic between hosts that are known to talk is counted as before.
+- A SYN always comes from the client, also between two high ports: a scan of high ports no longer looks as if the scanned hosts had started it.
+- Leftovers of scans of the last 30 days (addresses and "Unusual") are forgotten once, at the first start. Nothing is marked as normal by that: what was real comes back with its next connection.
+- Panels: names in a crowded Attack or Unusual panel no longer cover each other; the attackers stand first, with their names.
+
+## 0.11.2 - 2026-12-28
+- The Internet cloud no longer reaches over the networks beside it and is no longer cut off at the edge (all views).
+- Panels: hosts on the Internet stand in rows with their full names, which no longer cover each other, and the cloud is drawn closely round them.
+- Panels: names of gateways are written only where they cover nothing else (or while you point at their traffic), and gateways no longer sit on the title of a network.
+- Panels: in a panel with more than 60 hosts, those with a name have rows of their own and show it.
+
+## 0.11.1 - 2026-12-28
+- Right click on the "Unusual" button above the graph: "Mark everything unusual as normal", for all networks at once and also outside the chosen period. It shows how much that is and asks once more. What turned up after the picture was loaded stays unusual, and so do alarms of attacks.
+
+## 0.11.0 - 2026-12-28
+- Panels: networks, routers and sites are packed as rectangles, so the drawing has far fewer empty places and an even density. A network is only as wide as its hosts need, a long title is written in two lines, and a site has a rectangular outline. Up to 60 hosts in one panel keep their names (was 40).
+- Panels, "Through routers": a network that appears or goes no longer rearranges the whole drawing, and neither does opening the page again.
+- Right click on a network (or its Unusual panel): "Mark all unusual here as normal". It learns the new behaviour of exactly the hosts listed in the menu as normal and dismisses their log findings; alarms of attacks stay.
+- "Zoom to area": a button for what Shift and the mouse did before. The rectangle can now also start on a host.
+
+## 0.10.1 - 2026-12-28
+- Names under the hosts are shorter in every view: an address shows its last two parts (..100.25, the title of the network gives the rest) and a long name its first 15 characters. Point at a host to see all of it. Hosts on the Internet keep their full address and name.
+- Panels take about half the room: rows and columns are closer together, and among the normal hosts those with a name come first, then the addresses.
+- Group by state: "Off" is now called "No grouping".
+
+## 0.10.0 - 2026-12-28
+- "Group by state" has a fourth choice, Panels: every network is a rounded rectangle with its hosts in rows, one panel for the normal ones, one for each hypervisor with its virtual machines, and one each for attack, unusual and new while there are any. It works in both views, with and without "Through routers". Off, Ring and Separate look as before.
+- In Panels a host keeps its place when others come, go or change state. More than 40 hosts in one panel stand close together and show their names when you zoom in or point at them.
+
+## 0.9.1 - 2026-12-28
+- Group by state: hypervisors with a single normal virtual machine no longer cover other hosts, and several hypervisors in one network always get enough room.
+- Names of hosts that stand close together no longer cover each other when you zoom in: as many are shown as there is room for.
+
+## 0.9.0 - 2026-12-27
+- "Group by state" on the graph (Off, Ring, Separate): hosts under attack, unusual or new stand apart from the normal ones, on a ring around them or each state in a circle of its own, with the number of hosts. The browser remembers the choice; Ring is the default.
+- More than 20 normal hosts in a network move closer together and show their names when you zoom in or point at them. Networks with many hosts are arranged much faster.
+
+## 0.8.9 - 2026-12-27
+- A machine that sends NetFlow about itself (softflowd, winflowd) is no longer drawn as a router until it has said enough: a router is drawn only once a device has reported other people's traffic. Traffic between neighbours that its network card overhears does not make it a router either.
+
+## 0.8.8 - 2026-12-26
+- Several open aunox tabs no longer block each other: a browser opens at most six connections to one server, and every tab held one for good. Now only the tab that can be seen does.
+- Broadcast messages no longer look like a port scan from the broadcast address (seen with devices that look for others on a high port). This also covers networks that are not /24, once they are entered under Objects.
+- Objects > Networks says that networks of any size can be entered.
+- Installer: the question about Graylog also works with sudo-rs, the sudo of Ubuntu 26.04 (new command in the README), and never waits longer than a minute.
+
+## 0.8.7 - 2026-12-26
+- Installation with one command straight from GitHub (`install.sh`).
+- It asks whether to install Graylog Open on the same machine too (`--with-graylog` answers beforehand) and connects it: inputs for syslog, NetFlow and Beats, content packs, started streams, alarms, and a limit on the disk space for logs.
+- The installer waits for a system that is still updating itself, and uses the packages of the distribution where Docker has none yet.
+- Open WebUI logins are recognised by their address, whatever the log name is (events pack revision 4).
+
+## 0.8.6 - 2026-12-25
+- Alarms to Graylog over GELF HTTP: an alarm counts as delivered only when Graylog answers 202. Until then it waits in the database and is tried again for a day, also after a restart. Webhooks use the same outbox.
+- The input for it comes as a content pack made by aunox, with a key of its own ("New key" replaces it).
+- A status message every 5 minutes, so that Graylog can tell when aunox has stopped or gets no data.
+- Alarms carry `log_source`, `tenant`, `tenant_id`, `user`, `src_ip`, `event_time` and `aunox_alarm_id`.
+- What aunox sends to Graylog never comes back as a log (events pack revision 3).
+
+## 0.8.5 - 2026-12-25
+- The outline of a site no longer disappears when a network next to it grows; neighbours move aside just enough.
+- A router belongs to the site whose networks it is the gateway of, also when it reports from a tunnel address.
+
+## 0.8.4 - 2026-12-25
+- Sign-ins to Microsoft 365 have a colour of their own, and their lines are thicker the more sign-ins come from an address, known or not.
+- An address that several people sign in from shows how many, and is always drawn, also when it is not among the ten busiest.
+
+## 0.8.3 - 2026-12-25
+- A Microsoft 365 tenant has a page of its own: sign-ins over time, addresses, users and when the collector last reported, instead of traffic it does not have.
+
+## 0.8.2 - 2026-12-24
+- A circle for every Microsoft 365 tenant in the Internet cloud, with lines from the addresses that sign in most. Learned offices are shown by the name of the company.
+- Objects → Tenants: learned sign-in addresses with "Not ours", and counters of what arrived.
+- Repeated messages are recognised for 15 days, also after a restart.
+
+## 0.8.1 - 2026-12-24
+- Microsoft 365: an office is learned even if people there mistype their password, and an attacker who guesses several passwords does not become an "office".
+
+## 0.8.0 - 2026-12-24
+- Microsoft 365 sign-ins delivered by cloudlogs2gelf: failed logins, password spraying (also slow), one account from many addresses, a guessed password. Rules work on the time of the event and allow for late and repeated messages.
+- Objects → Tenants: which site a Microsoft 365 tenant belongs to.
+- Microsoft 365 messages no longer go to the log anomaly detector.
+
+## 0.7.2 - 2026-12-24
+- The extra connections of FTP and NFS between two machines with an established session are no longer taken for a port scan.
+- The server side of NFS traffic is recognised correctly.
+
+## 0.7.1 - 2026-12-23
+- "Through routers" keeps each site together with its routers; a router's site can be changed by right-click.
+
+## 0.7.0 - 2026-12-23
+- Windows logins through Winlogbeat (4625, 4771, 4624) and the snap version of Nextcloud.
+- New rule: one account tried from many addresses, counted per site.
+- Sites: networks of one company or location are outlined together.
+- Fixed: log messages with list fields were dropped before they reached the detector.
+
+## 0.6.x - 2026-12-23
+- The log anomaly detector runs beside aunox in the same Compose file, without a token or an open port.
+- Install scripts for Debian and Ubuntu and for Proxmox VE.
+
+## 0.5.0 - 2026-12-23
+- MITRE ATT&CK labels, Objects page, alarms to Graylog or a webhook.
+
+## Earlier
+- 0.3: learned normal traffic, "Through routers", hypervisors, named services, find box, alarm levels.
+- 0.2: first version: graph, host pages, archives, content packs, login and scan rules.

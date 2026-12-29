@@ -1,0 +1,115 @@
+import time
+from fastapi.testclient import TestClient
+
+from app.api import create_app
+from app.config import Settings
+from app.engine import Engine
+from app.store import Store
+
+
+class St:
+    pass
+
+
+def make(tmp_path):
+    st = St()
+    st.settings = Settings(tmp_path / "aunox.yaml")
+    st.store = Store(tmp_path / "aunox.db", st.settings["archives"], st.settings.is_internal)
+    st.engine = Engine(st.settings, st.store)
+    st.vector = None
+    return st, TestClient(create_app(st), client=("127.0.0.1", 50000))
+
+
+def test_setup_login_and_pages(tmp_path):
+    st, c = make(tmp_path)
+    assert c.get("/", follow_redirects=False).headers["location"] == "/setup"
+    assert c.get("/api/graph").status_code == 409
+    assert c.post("/api/setup", json={"site": "Test", "password": "short"}).status_code == 400
+    r = c.post("/api/setup", json={"site": "Test", "password": "long-enough-pw"})
+    assert r.status_code == 200
+    assert "admin_password" in (tmp_path / "aunox.yaml").read_text() and "long-enough-pw" not in (tmp_path / "aunox.yaml").read_text()
+    assert c.get("/api/graph?window=30").status_code == 200          # session from setup
+    assert c.post("/api/setup", json={"password": "another-password"}).status_code == 409
+    c.cookies.clear()
+    assert c.get("/api/graph").status_code == 401
+    assert c.post("/api/login", json={"password": "wrong-password"}).status_code == 401
+    assert c.post("/api/login", json={"password": "long-enough-pw"}).status_code == 200
+    for path in ("/", "/host/10.0.0.1", "/settings"):
+        r = c.get(path)
+        assert r.status_code == 200 and "Content-Security-Policy" in r.headers
+    assert c.get("/host/not-an-ip").status_code == 400
+    assert c.get("/api/graph?window=7").status_code == 400
+
+
+def test_vector_ingest_needs_token(tmp_path):
+    st, c = make(tmp_path)
+    c.post("/api/setup", json={"password": "long-enough-pw"})
+    batch = [{"src": "10.1.1.5", "dst": "10.1.1.9", "port": 443, "proto": "TCP", "bytes": 5000, "flows": 4},
+             {"src": "8.8.8.8", "dst": "1.1.1.1", "port": 53, "proto": "UDP", "bytes": 100, "flows": 1}]
+    assert c.post("/ingest/flows", json=batch).status_code == 403
+    r = c.post("/ingest/flows", json=batch, headers={"X-Aunox-Token": st.settings.ingest_token})
+    assert r.json()["accepted"] == 4                                   # the Internet-only flow is dropped
+    g = c.get("/api/graph?window=30").json()
+    assert {n["ip"] for n in g["nodes"]} == {"10.1.1.5", "10.1.1.9"}
+
+
+def test_content_pack_download(tmp_path):
+    st, c = make(tmp_path)
+    c.post("/api/setup", json={"password": "long-enough-pw"})
+    r = c.get("/api/contentpack/events?host=10.9.9.9")
+    assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
+    p = r.json()
+    assert p["parameters"][0]["default_value"] == "10.9.9.9" and p["parameters"][1]["default_value"] == 12201
+
+
+def test_host_actions(tmp_path):
+    st, c = make(tmp_path)
+    c.post("/api/setup", json={"password": "long-enough-pw"})
+    r = c.post("/api/hosts/10.1.1.30", json={"role": "monitoring", "name": "zabbix"}).json()
+    assert r["role"] == "monitoring" and r["name"] == "zabbix"
+    assert c.post("/api/hosts/10.1.1.30", json={"role": "boss"}).status_code == 400
+    r = c.post("/api/hosts/10.1.1.30", json={"ignore": True}).json()
+    assert r["ignored"] and r["role"] == "monitoring"
+    sett = c.get("/api/settings").json()
+    assert sett["roles"] == {"10.1.1.30": "monitoring"} and sett["ignore_hosts"] == ["10.1.1.30"]
+    r = c.post("/api/hosts/10.1.1.30", json={"role": "", "name": "", "ignore": False}).json()
+    assert r == {"ok": True, "ip": "10.1.1.30", "name": "", "role": "", "ignored": False, "dismissed": 0, "normal": 0}
+    assert c.get("/api/graph?window=30&inet=net16").status_code == 200
+    assert c.get("/api/graph?window=30&inet=all").status_code == 400
+
+
+def test_everything_unusual_becomes_normal_but_not_what_came_later(tmp_path):
+    st, c = make(tmp_path)
+    c.post("/api/setup", json={"password": "long-enough-pw"})
+    bl, now, day = st.engine.baseline, int(time.time()), 86400
+    bl.since = now - 30 * day
+    row = lambda first: [first, now, 1, now // day, 5, 0]
+    bl.rows = {("10.1.1.5", "10.1.1.6", 22): row(now - 600), ("10.1.2.5", "INTERNET", 443): row(now - 300),
+               ("10.1.1.7", "10.1.1.6", 3389): row(now - 5), ("10.1.1.8", "10.1.1.6", 80): row(now - 29 * day)}
+    assert bl.status(now)["new"] == 3
+    assert c.post("/api/normal", json={"until": "x"}).status_code == 400
+    assert c.post("/api/normal", json={"until": now - 60, "hosts": ["10.1.1.5"]}).json() == {"ok": True, "normal": 2, "dismissed": 0}
+    assert bl.status(now)["new"] == 1 and bl.is_new(("10.1.1.7", "10.1.1.6", 3389), now)
+    saved = bl.db.execute("SELECT count(*) FROM baseline").fetchone()[0]
+    assert saved == 2
+
+
+def test_the_key_for_alarms_stays_secret(tmp_path):
+    st, c = make(tmp_path)
+    st.engine.outputs = None
+    assert c.get("/api/contentpack/alarms").status_code in (401, 403, 409)          # not without a login
+    c.post("/api/setup", json={"password": "long-enough-pw"})
+    r = c.post("/api/settings/outputs", json={"graylog": {"enabled": True, "host": "10.20.1.8", "port": 12203, "protocol": "http", "min_level": 2}})
+    assert r.status_code == 200
+    g = Settings(tmp_path / "aunox.yaml")["outputs"]["graylog"]
+    assert len(g["key"]) == 64 and g["key_rev"] == 1
+    page = c.get("/api/settings")
+    assert g["key"] not in page.text and page.json()["outputs"]["graylog"]["protocol"] == "http"
+    p = c.get("/api/contentpack/alarms")
+    conf = p.json()["entities"][0]["data"]["configuration"]
+    assert conf["authorization_header_value"]["@value"] == g["key"] and p.headers["cache-control"] == "no-store" and p.json()["rev"] == 1
+    c.post("/api/settings/outputs", json={"graylog": {"enabled": True, "host": "10.20.1.9", "port": 12203, "protocol": "http", "min_level": 2}})
+    assert c.get("/api/contentpack/alarms").json()["entities"][0]["data"]["configuration"]["authorization_header_value"]["@value"] == g["key"]
+    c.post("/api/settings/outputs/graylog/key")
+    q = c.get("/api/contentpack/alarms").json()
+    assert q["rev"] == 2 and q["id"] == p.json()["id"] and g["key"] not in str(q)

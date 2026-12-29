@@ -1,0 +1,12 @@
+rule "aunox: mikrotik dhcp lease"
+when
+  regex("\\S+ (assigned|deassigned) \\d+\\.\\d+\\.\\d+\\.\\d+ (to|for|from) [0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}", to_string($message.message)).matches == true
+then
+  let m = regex("(\\S+) (assigned|deassigned) (\\d+\\.\\d+\\.\\d+\\.\\d+) (?:to|for|from) ([0-9A-Fa-f:]{17})(?: (\\S+))?", to_string($message.message), ["server", "action", "ip", "mac", "hostname"]);
+  set_field("graph_kind", "dhcp");
+  set_field("graph_dhcp_action", to_string(m["action"]));
+  set_field("graph_ip", to_string(m["ip"]));
+  set_field("graph_mac", lowercase(to_string(m["mac"])));
+  set_field("graph_hostname", to_string(m["hostname"]));
+  set_field("graph_dhcp_server", to_string(m["server"]));
+end

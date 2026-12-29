@@ -1,0 +1,13 @@
+rule "aunox: mikrotik vpn login"
+when
+  regex("\\w+,[\\w,]* [\\w.-]+: \\S+ logged in, \\S+ from \\S+", to_string($message.message)).matches == true
+then
+  let m = regex("(\\w+),[\\w,]* ([\\w.-]+): (\\S+) logged in, (\\S+) from (\\S+)", to_string($message.message), ["svc", "dev", "user", "vpnip", "src"]);
+  set_field("graph_kind", "netdev");
+  set_field("graph_method", to_string(m["svc"]));
+  set_field("graph_target_name", lowercase(to_string(m["dev"])));
+  set_field("graph_user", lowercase(to_string(m["user"])));
+  set_field("graph_vpn_ip", to_string(m["vpnip"]));
+  set_field("graph_src", to_string(m["src"]));
+  set_field("graph_ok", true);
+end
