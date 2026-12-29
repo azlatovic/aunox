@@ -134,6 +134,12 @@ transforms:
       if g == null { g = ._gl2_remote_ip }
       exp = string(g) ?? ""
 
+      # ICMP errors (port = type * 256 + code) are no conversation: see parse.py
+      if (proto == "ICMP" || proto == "1") && sport == 0 {
+        kind = to_int(floor(to_float(dport) / 256.0))
+        if kind == 3 || kind == 4 || kind == 5 || kind == 11 || kind == 12 { abort }
+      }
+
       # a server's answer (low source port, high destination port) becomes client -> server
       # (NFS clients use source ports 512-1023, so there the size says nothing: 111 and 2049 are always the server)
       answer = sport > 0 && dport > 0 && sport < dport && (dport >= 32768 || (sport < 1024 && dport >= 1024))

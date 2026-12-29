@@ -36,7 +36,7 @@ function render() {
     { l: t('host.k_conns', { w: span }), v: NOX.num(k.conns), n: t('host.k_conns_n', { n: NOX.num(k.conns / Math.max(1, p.window_min)) }) },
     { l: t('host.k_bw'), v: NOX.bps(k.bps_avg), n: t('host.k_bw_n', { v: NOX.bps(k.bps_peak) }) },
     { l: t('host.k_peers'), v: NOX.num(k.peers), n: '' },
-    { l: t('host.k_ports'), v: NOX.num(k.ports), n: k.top_ports.join(', ') + (k.ports > 4 ? ' …' : '') },
+    { l: t('host.k_ports'), v: NOX.num(k.ports), n: k.top_ports.map((x) => NOX.port(x, (p.ports.find((y) => y.port === x) || {}).protos)).join(', ') + (k.ports > 4 ? ' …' : '') },
     { l: t('host.k_failed'), v: NOX.num(k.failed_logins_2h), n: t('host.k_failed_n'), warn: k.failed_logins_2h > 0 },
     { l: t('host.k_alarms'), v: NOX.num(k.alarms), n: t('host.k_alarms_n', { n: k.alarm_sources }), warn: k.alarms > 0 }
   ];
@@ -47,20 +47,20 @@ function render() {
 
   $('peers').innerHTML = `<thead><tr><th>${esc(t('host.c_host'))}</th><th>${esc(t('host.c_group'))}</th><th>${esc(t('host.c_dir'))}</th><th>${esc(t('graph.ports'))}</th><th class="r">${esc(t('graph.connections'))}</th><th class="r">${esc(t('host.c_bw'))}</th><th>${esc(t('host.c_last'))}</th></tr></thead><tbody>` +
     (p.peers.length ? p.peers.map((x) => `<tr><td><a href="/host/${esc(x.ip)}" style="color:${x.bad ? '#ff9a9c' : '#eef3f8'};font-weight:600;text-decoration:none">${esc(x.name)}</a><div class="mono muted" style="font-size:11px">${esc(NOX.addr(x.ip))}${x.rdns && x.name === x.ip ? ' · ' + esc(NOX.shortName(x.rdns)) : ''}${x.bad ? ` <span style="color:#ff9a9c">● ${esc(t('host.peer_' + x.bad))}</span>` : ''}${x.unusual ? ` <span style="color:#ffffff" title="${esc(t('host.unusual_hint'))}">● ${esc(t('host.unusual'))}</span>` : ''}</div></td>` +
-      `<td class="muted">${esc(x.group)}</td><td class="muted">${esc(t('dir.' + x.dir))}</td><td class="mono" style="font-size:12px">${esc(x.ports.join(', '))}</td>` +
+      `<td class="muted">${esc(x.group)}</td><td class="muted">${esc(t('dir.' + x.dir))}</td><td class="mono" style="font-size:12px">${esc(x.ports.map((y) => NOX.port(y, (x.protos || {})[y])).join(', '))}</td>` +
       `<td class="r mono">${NOX.num(x.conns)}</td><td class="r mono">${NOX.bps(x.bps)}</td><td class="muted" style="font-size:12px">${esc(NOX.ago(p.now - x.last))}</td></tr>`).join('')
       : `<tr><td colspan="7" class="muted">${esc(t('host.no_peers'))}</td></tr>`) + '</tbody>';
 
   const maxP = Math.max(1, ...p.ports.map((x) => x.conns)), total = p.ports.reduce((a, x) => a + x.conns, 0) || 1;
-  $('ports').innerHTML = p.ports.length ? p.ports.map((x) => `<div style="display:grid;grid-template-columns:110px minmax(0,1fr) 90px;gap:12px;align-items:center;margin-bottom:10px">` +
-    `<span class="mono" style="font-size:13px">${esc(x.port)}</span><span class="bar"><i style="width:${(x.conns / maxP * 100).toFixed(1)}%;background:${NOX.CATS[NOX.cat(x.port)].color}"></i></span>` +
+  $('ports').innerHTML = p.ports.length ? p.ports.map((x) => `<div style="display:grid;grid-template-columns:130px minmax(0,1fr) 90px;gap:12px;align-items:center;margin-bottom:10px">` +
+    `<span class="mono" style="font-size:13px">${esc(NOX.port(x.port, x.protos))}</span><span class="bar"><i style="width:${(x.conns / maxP * 100).toFixed(1)}%;background:${NOX.CATS[NOX.cat(x.port)].color}"></i></span>` +
     `<span class="mono muted" style="text-align:right;font-size:12px">${NOX.num(x.conns)} · ${Math.round(x.conns / total * 100)}%</span></div>`).join('') : `<p class="muted" style="margin:0">${esc(t('host.no_peers'))}</p>`;
 
   $('problemsCard').classList.toggle('badc', p.problems.some((a) => a.active && !a.detail.dismissed));
   $('problemsTitle').style.color = $('problemsCard').classList.contains('badc') ? '#ffb3b5' : '';
   $('problems').innerHTML = p.problems.length ? p.problems.map((a) => {
     const tn = a.detail.target_names || [], role = (a.site ? a.site + ' · ' : '') + (a.src === H.ip ? (tn.length && Object.keys(a.targets).every((x) => x === '?') ? t('host.p_against', { n: tn.join(', ') }) : t('host.p_from_here', { n: Object.keys(a.targets).length })) : t('host.p_from', { name: a.src_name, ip: a.src }));
-    const extra = a.rule === 'account_attack' ? t('host.p_account', { u: a.detail.account, n: a.detail.sources }) : a.detail.users.length ? t('host.p_users', { u: a.detail.users.slice(0, 6).join(', ') }) : (a.detail.ports.length ? t('host.p_ports', { p: a.detail.ports.slice(0, 12).join(', ') }) : '');
+    const extra = a.rule === 'account_attack' ? t('host.p_account', { u: a.detail.account, n: a.detail.sources }) : a.detail.users.length ? t('host.p_users', { u: a.detail.users.slice(0, 6).join(', ') }) : (a.detail.ports.length ? t('host.p_ports', { p: a.detail.ports.slice(0, 12).map((y) => NOX.port(y, (a.detail.protos || {})[y])).join(', ') }) : '');
     const why = a.detail.why ? `<div class="d" style="color:#fff">${esc(t('why.' + a.detail.why))}</div>` : '';
     const dis = a.detail.dismissed ? ' · ' + t('host.dismissed') : '';
     return `<div class="prob${a.active ? '' : ' off'}"><div class="t"><span><span style="color:${a.level === 1 ? '#ffb36b' : '#ff7a7e'}">${esc(t('level.' + a.level))}</span> · ${esc(t('rule.' + a.rule) + dis)}</span><span class="muted" style="font-weight:400;font-size:12px;white-space:nowrap">${esc(NOX.time(a.start))}–${esc(a.live ? t('host.now') : NOX.time(a.last))}</span></div>` +

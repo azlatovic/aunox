@@ -3,7 +3,7 @@
 # COMPOSE_PROFILES=detector in a file named .env beside this one makes it permanent.
 services:
   aunox:
-    image: aunox:0.12.0
+    image: aunox:0.13.0
     build: .
     container_name: aunox
     restart: unless-stopped
@@ -21,7 +21,7 @@ services:
 
   # optional; talks only to aunox, no port is open to the network
   detector:
-    image: aunox-anomaly:0.12.0
+    image: aunox-anomaly:0.13.0
     build: ./detector
     container_name: aunox-detector
     profiles: [detector]

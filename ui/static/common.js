@@ -56,6 +56,12 @@ const NOX = {
     while (b >= 1000 && i < u.length - 1) { b /= 1000; i++; }
     return (i ? b.toFixed(b < 10 ? 1 : 0) : Math.round(b)) + ' ' + u[i];
   },
+  // a port with its protocols: 443/tcp, 21116/tcp+udp. ICMP has no ports; there the number is type * 256 + code
+  port(p, protos) {
+    const l = protos || [];
+    if (l.length === 1 && l[0] === 'ICMP') return +p === 2048 || +p === 0 ? 'ping' : 'icmp ' + Math.floor(p / 256) + '/' + p % 256;
+    return l.length ? p + '/' + l.join('+').toLowerCase() : String(p);
+  },
   bps(v) {
     v = v || 0;
     const u = ['bit/s', 'kbit/s', 'Mbit/s', 'Gbit/s']; let i = 0;

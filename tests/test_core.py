@@ -709,3 +709,35 @@ def test_a_scan_from_inside_reaches_graylog_and_carries_a_link(env):
     import re
     used = set(re.findall(r"source\.(\w+)", str(packs.mail_pack(["a@example.com"]))))
     assert {"_" + u for u in used} - set(sent[0]) <= {"_aunox_site"}
+
+
+def test_a_server_that_is_down_does_not_scan_its_clients(env):
+    s, st, eng = env
+    t = int(time.time()) - 120
+    m = lambda a, b, port: {"nf_src_address": a, "nf_dst_address": b, "nf_src_port": 0, "nf_dst_port": port, "nf_proto_name": "ICMP", "nf_tcp_flags": 0, "nf_bytes": 88}
+    _feed(s, eng, [m("203.0.113.61", f"10.20.1.{h}", 769) for h in range(1, 30)], t)        # 3 * 256 + 1: host unreachable
+    eng.run_rules(t + 2)
+    assert not eng.alarms and not eng.live
+    _feed(s, eng, [m("10.20.2.9", f"10.20.1.{h}", 2048) for h in range(1, 30)], t)           # 8 * 256: ping
+    eng.run_rules(t + 2)
+    assert set(eng.alarms) == {("horizontal_scan", "10.20.2.9")}
+    own = [e for e in eng.host("10.20.2.9", 1440, now=t + 3)["events"] if e["kind"] == "alarm"] if hasattr(eng, "host") else []
+    assert len(own) <= 1
+
+
+def test_the_protocol_is_shown_for_every_window(env):
+    s, st, eng = env
+    base = 1_700_000_000 - 1_700_000_000 % 1800
+    for m in range(70):                                       # longer than the one-minute archive is kept
+        now = base + m * 60
+        eng.live_ts = now
+        eng.add_flow(Flow("10.20.2.5", "10.20.1.4", 21116, "UDP", 90_000, 3), now + 1)
+        eng.add_flow(Flow("10.20.2.5", "10.20.1.4", 21116, "6", 90_000, 1), now + 1)      # some devices send the number
+        eng.add_flow(Flow("10.20.2.5", "10.20.1.4", 2048, "ICMP", 90_000, 1), now + 1)
+        eng.roll(now + 60)
+    end = base + 70 * 60
+    for window in (10, 69, 300):
+        h = eng.host("10.20.1.4", window, now=end)
+        assert {x["port"]: x["protos"] for x in h["ports"]} == {21116: ["TCP", "UDP"], 2048: ["ICMP"]}, window
+        assert h["peers"][0]["protos"]["21116"] == ["TCP", "UDP"]
+        assert eng.graph(window, now=end)["edges"][0]["protos"]["2048"] == ["ICMP"]

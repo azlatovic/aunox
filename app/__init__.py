@@ -1,3 +1,3 @@
 """Aurum NOX (aunox): live network and attack view built from Graylog feeds."""
 
-__version__ = "0.12.0"
+__version__ = "0.13.0"

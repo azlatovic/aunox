@@ -88,19 +88,19 @@ class Store:
         return INTERNET_OTHER if nbytes < int(self.arch.get("fold_bytes", 0)) else ip
 
     def _build_b(self, cur, start: int, end: int, protected: set[str]) -> None:
-        rows = cur.execute("SELECT ts, src, dst, port, conns, bytes FROM arc_a WHERE ts >= ? AND ts < ?", (start, end)).fetchall()
+        rows = cur.execute("SELECT ts, src, dst, port, proto, conns, bytes FROM arc_a WHERE ts >= ? AND ts < ?", (start, end)).fetchall()
         pair_bytes: dict[tuple, int] = defaultdict(int)
-        for _, s, d, _, _, b in rows:
+        for _, s, d, _, _, _, b in rows:
             pair_bytes[(s, d)] += b
         agg: dict[tuple, list] = {}
         minute: dict[tuple, dict[int, int]] = defaultdict(lambda: defaultdict(int))
-        for t, s, d, p, c, b in rows:
+        for t, s, d, p, pr, c, b in rows:
             pb = pair_bytes[(s, d)]
             key = (self._fold(s, pb, protected), self._fold(d, pb, protected))
             a = agg.setdefault(key, [0, 0, defaultdict(int)])
             a[0] += c
             a[1] += b
-            a[2][p] += c
+            a[2][f"{p}/{pr}" if pr else str(p)] += c           # "443/TCP"; rows from before 0.13 have the port only
             minute[key][t] += b
         step_a = self.step("a")
         out = []

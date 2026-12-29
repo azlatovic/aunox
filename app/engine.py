@@ -28,6 +28,7 @@ RULE_TITLES = {
 # How much an alarm weighs: 1 reconnaissance, 2 attempt to get in, 3 confirmed attack (reserved for bans and
 # application logs), 4 serious. Levels 3 and 4 stay until someone dismisses them.
 RULE_LEVEL = {"vertical_scan": 1, "horizontal_scan": 1, "failed_logins": 2, "password_spraying": 2, "account_attack": 2}
+PROTO = {"6": "TCP", "17": "UDP", "1": "ICMP"}      # exporters that send the number instead of the name
 SCAN_RULES = ("vertical_scan", "horizontal_scan")
 LOGIN_RULES = ("failed_logins", "password_spraying", "account_attack")
 
@@ -218,7 +219,7 @@ class Engine:
         if self.related.learn(f, now):      # its first data connections may have come before this and raised an alarm
             self.dismiss(now, self.only_related)
         if f.probes:
-            self.probes.append((now, f.src, f.dst, f.port, f.probes))
+            self.probes.append((now, f.src, f.dst, f.port, f.probes, PROTO.get(f.proto, f.proto)))
         # attempts nobody answered (discovery sweeps, scans, blocked traffic) are kept for the scan rules
         # only: they do not make hosts or lines, or a sweep would draw every address of a network
         if f.probes >= f.flows and not self.s["flows"].get("show_attempts", False):
@@ -765,14 +766,14 @@ class Engine:
                 ports_by_dst[p[2]].add(p[3])
             for dst, ports in ports_by_dst.items():
                 if len(ports) >= det["vertical_scan"]["ports"]:
-                    self._evidence("vertical_scan", src, now, [(p[0], p[2], p[4], {"port": p[3]}) for p in w if p[2] == dst])
+                    self._evidence("vertical_scan", src, now, [(p[0], p[2], p[4], {"port": p[3], "proto": p[5]}) for p in w if p[2] == dst])
             w = [p for p in ps if p[0] >= now - det["horizontal_scan"]["window_s"]]
             dsts_by_port: dict[int, set] = defaultdict(set)
             for p in w:
                 dsts_by_port[p[3]].add(p[2])
             for port, dsts in dsts_by_port.items():
                 if len(dsts) >= det["horizontal_scan"]["hosts"]:
-                    self._evidence("horizontal_scan", src, now, [(p[0], p[2], p[4], {"port": p[3]}) for p in w if p[3] == port])
+                    self._evidence("horizontal_scan", src, now, [(p[0], p[2], p[4], {"port": p[3], "proto": p[5]}) for p in w if p[3] == port])
 
         try:
             self.m365.run(now, ignore)
@@ -819,6 +820,8 @@ class Engine:
                 a["detail"]["users"].append(det["user"])
             if det.get("port") is not None and det["port"] not in a["detail"]["ports"] and len(a["detail"]["ports"]) < 64:
                 a["detail"]["ports"].append(det["port"])
+                if det.get("proto"):
+                    a["detail"].setdefault("protos", {})[str(det["port"])] = [det["proto"]]
             names = a["detail"].setdefault("target_names", [])          # servers known only by name
             if det.get("tname") and det["tname"] not in names and len(names) < 20:
                 names.append(det["tname"])
@@ -974,8 +977,12 @@ class Engine:
         return sorted(out, key=lambda x: (not x["active"], -x["level"], -x["last"]))
 
     # ---- views ----------------------------------------------------------
-    def _pairs(self, window_s: int, now: int) -> list[tuple]:
-        """(src, dst, port, conns, bytes, last_ts) for the window, from the finest archive that covers it."""
+    def _pairs(self, window_s: int, now: int, protos: dict | None = None) -> list[tuple]:
+        """(src, dst, port, conns, bytes, last_ts) for the window, from the finest archive that covers it.
+        protos is filled with (src, dst, port) -> protocols seen."""
+        def note(s, d, port, proto):
+            if protos is not None and proto:
+                protos.setdefault((s, d, port), set()).add(PROTO.get(proto, proto))
         since = now - window_s
         out: list[tuple] = []
         a_from = since
@@ -996,20 +1003,25 @@ class Engine:
                 p = json.loads(ports) or {"0": conns}
                 tot = sum(p.values()) or 1
                 for port, pc in p.items():
+                    port, _, proto = port.partition("/")
+                    note(s, d, int(port), proto)
                     out.append((s, d, int(port), pc, round(b * pc / tot), ts + self.store.step("b")))
                 b_end = max(b_end, ts + self.store.step("b"))
             a_from = max(b_from, b_end)
-        for ts, s, d, port, _, conns, b in self.store.rows_a(a_from):
+        for ts, s, d, port, proto, conns, b in self.store.rows_a(a_from):
+            note(s, d, port, proto)
             out.append((s, d, port, conns, b, ts + self.store.step("a")))
-        for (s, d, port, _), (conns, b) in self.live.items():
-            out.append((s, d, port, conns, b, self.live_last.get((s, d, port, _), now)))
+        for (s, d, port, proto), (conns, b) in self.live.items():
+            note(s, d, port, proto)
+            out.append((s, d, port, conns, b, self.live_last.get((s, d, port, proto), now)))
         return out
 
     def graph(self, window_min: int, now: int | None = None, inet: str = "top") -> dict:
         """inet: top (busiest Internet addresses, rest folded), net16 (Internet grouped by /16), hidden."""
         now = now or int(time.time())
         window_s = max(60, min(window_min * 60, self.store.span("c")))
-        pairs = self._pairs(window_s, now)
+        protos: dict[tuple, set] = {}
+        pairs = self._pairs(window_s, now, protos)
         alarms = self.alarms_view(now - window_s, now=now)
         max_inet = int(self.s["ui"]["max_internet_nodes"])
         max_tg = int(self.s["ui"].get("max_alarm_targets_shown", 10))
@@ -1104,6 +1116,7 @@ class Engine:
             new = bool(bl and port >= 0 and bl.is_new(bl.key(s, d, port), now))
             if (internal(s) and not self.exists(s)) or (internal(d) and not self.exists(d)):
                 continue                         # left over from a scan: nobody is there
+            seen = protos.get((s, d, port), ())
             s, d = fold(s), fold(d)
             if s is None or d is None or s == d:
                 continue
@@ -1116,6 +1129,8 @@ class Engine:
             e["mon"] = s in mon or d in mon
             e["ports"][port] += conns
             e["bytes"][port] += b
+            if seen:
+                e.setdefault("protos", {}).setdefault(port, set()).update(seen)
             e["last"] = max(e["last"], last)
             if new:
                 e.setdefault("unusual", set()).add(port)
@@ -1225,7 +1240,7 @@ class Engine:
         out_edges = []
         for e in edges.values():
             out_edges.append({"a": e["a"], "b": e["b"], "ports": {str(k): v for k, v in e["ports"].items()},
-                              "bytes": {str(k): v for k, v in e["bytes"].items()}, "signs": round(e.get("signs", 0), 3), "attack": e["attack"],
+                              "bytes": {str(k): v for k, v in e["bytes"].items()}, "protos": {str(k): sorted(v) for k, v in e.get("protos", {}).items()}, "signs": round(e.get("signs", 0), 3), "attack": e["attack"],
                               "attacker": e["attacker"], "lvl": e.get("lvl", 0), "mon": bool(e.get("mon")), "age_min": max(0, int((now - e["last"]) / 60)),
                               "unusual": sorted(e.get("unusual", ()))})
         return {"now": now, "window_min": window_s // 60, "site": self.s["site"].get("name", ""), "inet": inet,
@@ -1292,14 +1307,19 @@ class Engine:
         # peers and ports
         peers: dict[str, dict] = {}
         ports: dict[int, int] = defaultdict(int)
+        protos: dict[tuple, set] = {}
+        by_port: dict[int, set] = defaultdict(set)
         signs = [(src, svc, SIGN_INS, n, 0, last) for svc, src, n, last, _ in self.store.sign_ins(since) if ip in (svc, src)]
-        for s, d, port, conns, b, last in self._pairs(window_s, now) + signs:
+        for s, d, port, conns, b, last in self._pairs(window_s, now, protos) + signs:
             if ip not in (s, d):
                 continue
             other, out_dir = (d, True) if s == ip else (s, False)
             p = peers.setdefault(other, {"ip": other, "name": self.name_of(other), "group": self.s.group_of(other)[1],
                                          "out": False, "in": False, "ports": defaultdict(int), "conns": 0, "bytes": 0, "last": 0})
             p["out" if out_dir else "in"] = True
+            seen = protos.get((s, d, port), ())
+            p.setdefault("protos", defaultdict(set))[port].update(seen)
+            by_port[port].update(seen)
             p["ports"][port] += conns
             p["conns"] += conns
             p["bytes"] += b
@@ -1320,7 +1340,7 @@ class Engine:
             top = sorted(p["ports"].items(), key=lambda x: -x[1])[:4]
             peer_list.append({"ip": p["ip"], "name": p["name"], "group": p["group"],
                               "dir": "both" if p["in"] and p["out"] else ("outbound" if p["out"] else "inbound"),
-                              "ports": [k for k, _ in top if k >= 0], "conns": p["conns"], "bytes": p["bytes"],
+                              "ports": [k for k, _ in top if k >= 0], "protos": {str(k): sorted(p["protos"][k]) for k, _ in top if k >= 0}, "conns": p["conns"], "bytes": p["bytes"],
                               "bps": p["bytes"] * 8 / window_s, "last": p["last"], "bad": "attacker" if p["ip"] in attackers_now else "attacked" if p["ip"] in attacked_now else "",
                               "unusual": bool(p.get("unusual"))})
         rd = None
@@ -1339,7 +1359,8 @@ class Engine:
         total_bytes = sum(p["bytes"] for p in peers.values())
         peak = max([x["peak"] or x["bps"] or 0 for x in series] + [0])
         fails = [e for e in self.store.events_for(ip, now - 2 * 3600, 500) if e["kind"] == "login_fail" and e["ip"] == ip]
-        events = self.store.events_for(ip, now - 24 * 3600, 100)
+        # an alarm is noted once with the attacker and once with each target: its own page needs only the first
+        events = [e for e in self.store.events_for(ip, now - 24 * 3600, 500) if not (e["kind"] == "alarm" and e["peer"] == ip and e["ip"] != ip)][:100]
         restarts = self.store.restarts(since)
         return {
             "now": now, "window_min": window_s // 60, "step_s": step, "findings": self.findings.for_host(ip),
@@ -1359,7 +1380,7 @@ class Engine:
             "series": series, "restarts": restarts,
             "attack_spans": [{"start": a["start"], "end": a["last"], "title": a["title"]} for a in alarms if a["last"] >= since],
             "peers": peer_list,
-            "ports": [{"port": k, "conns": v} for k, v in sorted(ports.items(), key=lambda x: -x[1])[:10]],
+            "ports": [{"port": k, "conns": v, "protos": sorted(by_port[k])} for k, v in sorted(ports.items(), key=lambda x: -x[1])[:10]],
             "problems": alarms,
             "events": events,
         }

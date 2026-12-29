@@ -1377,7 +1377,7 @@ function renderSoon() { if (!frame) frame = requestAnimationFrame(() => { frame 
 function renderTip() {
   const tip = $('tip'), n = S.hover && S.nodes[S.hover];
   if (!n || S.menu) { tip.hidden = true; return; }
-  const esc = NOX.esc, ports = portsOf(n.ip).slice(0, 5).map((p) => p[0]).join(', ');
+  const esc = NOX.esc, ports = portsOf(n.ip).slice(0, 5).map((p) => NOX.port(p[0], protosOf(n.ip, p[0]))).join(', ');
   const ago = n.first_ago_min;
   const first = ago == null ? '—' : (n.new ? NOX.t('graph.new_ago', { n: ago }) : NOX.ago(ago * 60));
   const links = S.data.edges.filter((e) => e.a === n.ip || e.b === n.ip).length;
@@ -1395,7 +1395,7 @@ function renderTip() {
     `<div>${esc(NOX.t('graph.traffic'))}: <b>${NOX.bytes(bytes)}</b> · ${esc(NOX.t('graph.peers'))}: <b>${links}</b></div>`) +
     (ports ? `<div>${esc(NOX.t('graph.ports'))}: <span class="mono">${esc(ports)}</span></div>` : '') +
     (n.finds ? `<div style="color:#fff">${esc(NOX.t(n.finds === 1 ? 'find.one' : 'find.many', { n: n.finds }))}: ${esc(NOX.t('find.' + n.find.type))}<br><span class="mono" style="font-size:11px;overflow-wrap:anywhere">${esc((n.find.sample || n.find.text).slice(0, 140))}</span></div>` : '') +
-    (n.unusual ? `<div style="color:${NEWB}">${esc(NOX.t('graph.unusual_ports'))}: <span class="mono">${esc(unusualPorts(n.ip).join(', '))}</span></div>` : '') +
+    (n.unusual ? `<div style="color:${NEWB}">${esc(NOX.t('graph.unusual_ports'))}: <span class="mono">${esc(unusualPorts(n.ip).map((p) => NOX.port(p, protosOf(n.ip, p))).join(', '))}</span></div>` : '') +
     (n.att_out ? `<div style="color:${LEVEL_RIM[n.lvl_out || 2]}"><b>${esc(NOX.t('level.' + (n.lvl_out || 2)))}</b> · ${esc(NOX.t('graph.attacking', { n: NOX.num(n.att_out) }))}${n.att_none ? '<br>' + esc(NOX.t('graph.att_none', { n: NOX.num(n.att_none), t: NOX.num(n.att_t) })) : ''}${n.why ? '<br>' + esc(NOX.t('why.' + n.why)) : ''}</div>` : '') +
     (n.att_in ? `<div class="bad">${esc(NOX.t('graph.attacked_n', { n: NOX.num(n.att_in) }))}</div>` : '') +
     `<div class="muted" style="margin-top:6px">${esc(NOX.t(n.agg ? 'graph.agg_hint' : 'graph.click_hint'))}</div>`;
@@ -1420,6 +1420,7 @@ function unusualPorts(ip) {
 }
 function viaLabel(v) { return NOX.t('via.' + v, {}) === 'via.' + v ? v : NOX.t('via.' + v); }
 function groupLabel(id) { const g = S.data.groups.find((x) => x.id === id); return g ? (g.internet ? NOX.t('graph.internet') : g.label) : id; }
+const protosOf = (ip, port) => [...new Set(S.data.edges.filter((e) => (e.a === ip || e.b === ip) && e.protos && e.protos[port]).flatMap((e) => e.protos[port]))].sort();
 function portsOf(ip) {
   const ports = {};
   S.data.edges.filter((e) => e.a === ip || e.b === ip).forEach((e) => Object.entries(e.ports).forEach(([p, f]) => { if (+p >= 0) ports[p] = (ports[p] || 0) + f; }));
@@ -1437,7 +1438,7 @@ function renderSide() {
       `<div class="b"><span>${esc(NOX.t('graph.attacking_k'))}</span><b>${NOX.num(sel.att_out)}</b></div><div class="b"><span>${esc(NOX.t('graph.attacked_k'))}</span><b>${NOX.num(sel.att_in)}</b></div></div>` +
       `<a class="btn" style="width:100%;margin:10px 0" href="/host/${esc(sel.ip)}" target="_blank" rel="noopener">${esc(NOX.t('graph.open_host'))} ↗</a>` +
       `<div class="muted" style="font-size:12px;margin-bottom:6px">${esc(NOX.t('graph.ports'))}</div><div class="chips">` +
-      portsOf(sel.ip).slice(0, 8).map(([p, f]) => `<span class="chip" style="border-color:${NOX.CATS[NOX.cat(p)].color}">${esc(p)} · ${NOX.num(f)}</span>`).join('') + '</div>';
+      portsOf(sel.ip).slice(0, 8).map(([p, f]) => `<span class="chip" style="border-color:${NOX.CATS[NOX.cat(p)].color}">${esc(NOX.port(p, protosOf(sel.ip, p)))} · ${NOX.num(f)}</span>`).join('') + '</div>';
   } else {
     $('selected').innerHTML = `<p class="muted" style="margin:0;font-size:13px;line-height:1.5">${esc(NOX.t('graph.selected_hint'))}</p>`;
   }

@@ -92,6 +92,10 @@ def flow_from_netflow(msg: dict, is_internal, ignore_ports: set[int], ignore_hos
     proto = str(field(msg, "nf_proto_name", "") or "").upper() or str(field(msg, "nf_proto", ""))
     nbytes = _int(field(msg, "nf_bytes"))
     flags = field(msg, "nf_tcp_flags")
+    # ICMP has no ports; most devices put type * 256 + code there. An error (unreachable, time exceeded ...) is what a
+    # router says about somebody else's packet: a server that is down for a minute would look like a scan of its clients
+    if proto in ("ICMP", "1") and not sport and dport // 256 in ICMP_ERRORS:
+        return None
     # a server's answer (low source port, high destination port) is turned into client -> server
     # (NFS clients use source ports 512-1023, so there the size says nothing: 111 and 2049 are always the server)
     rpc_client = lambda p: 512 <= p < 1024
@@ -138,6 +142,7 @@ def is_probe(proto: str, flags, nbytes: int, probe_max: int) -> int:
     return 1 if nbytes <= probe_max else 0
 
 
+ICMP_ERRORS = (3, 4, 5, 11, 12)      # unreachable, source quench, redirect, time exceeded, bad header
 ONE_WAY_MAX = 5000      # bytes of UDP or ping to somebody who never said anything
 
 

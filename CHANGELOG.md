@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0 - 2026-12-29
+- Ports are shown with their protocol, in every list: `443/tcp`, `21116/tcp+udp`, `ping`, and other ICMP as `icmp type/code`. Traffic recorded before this update, other than that of the last hour, shows the port alone until it is older than the chosen period.
+
+## 0.12.1 - 2026-12-29
+- No false scan when a server is down for a moment: the router's "host unreachable" messages to its clients (ICMP errors, shown as port 769) were counted as a scan from the server's address. ICMP errors are now ignored; pings still count.
+- The page of an attacker lists an alarm once, not once more for every target.
+
 ## 0.12.0 - 2026-12-29
 - Mail on alerts, sent by Graylog. New content pack "Aurum NOX mail" with five alerts and one mail notification: Settings → Send alarms → Mail to. For the Graylog that aunox installs, `deploy/mail.sh` sets the mail server, installs the pack and sends a test mail.
 - Scans by your own hosts always go to Graylog, whatever level is chosen for it.
