@@ -3,13 +3,30 @@
 const $ = (id) => document.getElementById(id);
 let SET = null, HEALTH = null;
 
+const val = (id) => $(id).value.trim();
+
+/* The scheme: everything that follows from the addresses typed in it. */
 function packLinks() {
-  const host = $('packHost').value.trim();
-  try { localStorage.setItem('aunox.packHost', host); } catch (e) { /* optional */ }
-  $('dlFlows').href = '/api/contentpack/flows?host=' + encodeURIComponent(host) + '&port=' + SET.ports.flows;
-  $('dlEvents').href = '/api/contentpack/events?host=' + encodeURIComponent(host) + '&port=' + SET.ports.events;
-  $('flowsPort').textContent = host + ':' + SET.ports.flows + '/udp';
-  $('eventsPort').textContent = host + ':' + SET.ports.events + '/udp';
+  const t = NOX.t, au = val('packHost'), nf = val('nfHost'), lg = val('g2Host');
+  $('dlFlows').href = '/api/contentpack/flows?host=' + encodeURIComponent(au) + '&port=' + SET.ports.flows;
+  $('dlEvents').href = '/api/contentpack/events?host=' + encodeURIComponent(au) + '&port=' + SET.ports.events;
+  $('flowsPort').textContent = 'UDP ' + SET.ports.flows; $('eventsPort').textContent = 'UDP ' + SET.ports.events;
+  $('alarmsPort').textContent = ($('ogProto').value === 'udp' ? 'UDP ' : 'TCP ') + $('ogPort').value;
+  $('ogHost').textContent = lg || '–';
+  const real = lg === 'graylog' ? au : lg;                       // "graylog" is a name only inside Docker
+  $('clGelf').value = real ? `http://${real.includes(':') ? `[${real}]` : real}:12202/gelf` : '';
+  $('where').textContent = lg === 'graylog' ? t('set.where_own') : !nf || !lg ? t('set.where_none') : nf === lg ? t('set.where_one', { a: nf }) : t('set.where_two', { a: nf, b: lg });
+}
+
+/* What aunox can know about the packs: whether messages come. It never asks Graylog. */
+function renderScheme() {
+  const t = NOX.t, h = HEALTH, now = h.now, lg = val('g2Host');
+  const show = (id, cls, text) => { $(id).className = cls; $(id).textContent = (cls === 'ok' ? '● ' : '○ ') + text; };
+  const state = (id, f, ok) => (!f.last ? show(id, 'muted', t('set.waiting')) : now - f.last < 120 ? show(id, 'ok', t(ok)) : show(id, 'err', t('set.silent', { a: NOX.ago(now - f.last) })));
+  state('nfState', h.feeds.flows, 'set.p1_ok');
+  const from = h.feeds.events.senders.filter((s) => now - s.last < 600).map((s) => s.ip);
+  if (/^[\d.]+$/.test(lg) && lg !== val('packHost') && from.length && !from.includes(lg)) show('g2State', 'muted', t('set.p2_other', { a: from.join(', ') }));
+  else state('g2State', h.feeds.events, 'set.p2_ok');
 }
 
 function renderDetector() {
@@ -23,22 +40,20 @@ function renderDetector() {
 }
 function renderOutputs() {
   const o = SET.outputs, t = NOX.t, g = o.graylog, w = o.webhook;
-  $('ogOn').checked = g.enabled; $('ogHost').value = g.host; $('ogPort').value = g.port; $('ogProto').value = g.protocol; $('ogLevel').value = g.min_level; $('ogMailTo').value = (g.mail_to || []).join(', ');
+  $('ogOn').checked = g.enabled; $('ogPort').value = g.port; $('ogProto').value = g.protocol; $('ogLevel').value = g.min_level; $('ogMailTo').value = (g.mail_to || []).join(', ');
   $('owOn').checked = w.enabled; $('owUrl').value = w.url; $('owLevel').value = w.min_level;
   const http = () => { const on = $('ogProto').value === 'http'; $('ogHttp').hidden = !on; $('ogPlain').hidden = on; };
   http();
-  $('ogProto').onchange = () => { http(); if ($('ogProto').value === 'http' && $('ogPort').value === '12201') $('ogPort').value = 12203; };
-  // pack 2 and "Send alarms" below are about the same Graylog: one address, shown in both places
-  const own = () => { $('g2Own').hidden = $('g2Host').value.trim() !== 'graylog'; };
-  $('g2Host').value = g.host; own();
-  $('g2Host').oninput = () => { $('ogHost').value = $('g2Host').value; $('ogOn').checked = !!$('g2Host').value.trim(); own(); };
-  $('ogHost').oninput = () => { $('g2Host').value = $('ogHost').value; own(); };
+  $('ogProto').onchange = () => { http(); if ($('ogProto').value === 'http' && $('ogPort').value === '12201') $('ogPort').value = 12203; packLinks(); };
+  $('g2Host').value = g.host; packLinks();
+  $('g2Host').oninput = () => { $('ogOn').checked = !!val('g2Host'); packLinks(); if (HEALTH) renderScheme(); };
+  $('ogPort').oninput = packLinks;
   $('dlLogs').onclick = async (ev) => {
     ev.preventDefault();
-    if (!$('g2Host').value.trim()) { say(t('set.g2_need'), true); $('g2Host').focus(); return; }
+    if (!val('g2Host')) { say(t('set.g2_need'), true); $('g2Host').focus(); return; }
     $('ogOn').checked = true;
     if ($('ogProto').value !== 'http') { $('ogProto').value = 'http'; $('ogPort').value = 12203; }
-    try { await save(); await again(); say(t('set.g2_next')); location.href = '/api/contentpack/logs?host=' + encodeURIComponent($('packHost').value.trim()) + '&port=' + SET.ports.events; } catch (e) { say(e.message, true); }
+    try { await save(); await again(); say(t('set.g2_next')); location.href = '/api/contentpack/logs?host=' + encodeURIComponent(val('packHost')) + '&port=' + SET.ports.events; } catch (e) { say(e.message, true); }
   };
   $('newKey').onclick = async () => {
     if ($('newKey').dataset.sure !== '1') { $('newKey').dataset.sure = '1'; $('newKey').textContent = t('set.out_newkey_sure'); $('keyMsg').textContent = t('set.out_newkey_text'); return; }
@@ -48,17 +63,35 @@ function renderOutputs() {
   const st = (k) => { const s = SET.outputs_state[k] || {}; return !o[k].enabled ? '' : (s.waiting ? t('set.out_waiting', { n: s.waiting }) + ' · ' : '') + (s.dropped ? t('set.out_dropped', { n: s.dropped }) + ' · ' : '') + (s.error ? t('set.out_err', { e: s.error }) : s.last ? t('set.out_ok', { t: NOX.dateTime(s.last), n: s.sent }) : t('set.out_idle')); };
   $('ogState').textContent = st('graylog'); $('owState').textContent = st('webhook');
   const save = async () => {
-    await NOX.post('/api/settings/outputs', { graylog: { enabled: $('ogOn').checked, host: $('ogHost').value, port: $('ogPort').value, protocol: $('ogProto').value, min_level: $('ogLevel').value, mail_to: $('ogMailTo').value },
+    let cl = val('clUrl');
+    if (cl && !/^https?:\/\//.test(cl)) cl = 'https://' + cl + (/:\d+$/.test(cl) ? '' : ':8443');       // its own default port
+    $('clUrl').value = cl;
+    await NOX.post('/api/settings/links', { aunox: val('packHost'), netflow: val('nfHost'), cloudlogs: cl });
+    await NOX.post('/api/settings/outputs', { graylog: { enabled: $('ogOn').checked, host: val('g2Host'), port: $('ogPort').value, protocol: $('ogProto').value, min_level: $('ogLevel').value, mail_to: $('ogMailTo').value },
       webhook: { enabled: $('owOn').checked, url: $('owUrl').value, min_level: $('owLevel').value } });
   };
-  const say = (msg, bad) => ['outMsg', 'g2Msg'].forEach((k) => { $(k).textContent = msg; $(k).className = bad ? 'err' : 'ok'; });
+  const say = (msg, bad) => ['outMsg', 'g2Msg', 'schMsg'].forEach((k) => { $(k).textContent = msg; $(k).classList.toggle('err', !!bad); $(k).classList.toggle('ok', !bad); });
   const again = async () => { SET = await NOX.api('/api/settings'); renderOutputs(); };
-  $('saveOut').onclick = async () => { try { await save(); await again(); say(t('set.saved')); } catch (e) { say(e.message, true); } };
+  $('clOpen').onclick = async () => {
+    if (!val('clUrl')) { say(t('set.cl_need'), true); $('clUrl').focus(); return; }
+    const w = window.open('', '_blank');                          // before the wait, or the browser blocks it
+    try { await save(); await again(); say(t('set.saved')); if (w) { w.opener = null; w.location = SET.links.cloudlogs; } } catch (e) { if (w) w.close(); say(e.message, true); }
+  };
+  $('clCopy').onclick = () => { $('clGelf').select(); if (document.execCommand('copy')) say(t('set.copied')); };       // the clipboard API needs https
+  $('saveLinks').onclick = $('saveOut').onclick = async () => { try { await save(); await again(); say(t('set.saved')); } catch (e) { say(e.message, true); } };
   document.querySelectorAll('[data-test]').forEach((b) => { b.onclick = async () => {
     say('…');
     try { await save(); await NOX.post('/api/settings/outputs/' + b.dataset.test + '/test', {}); await again(); say(t(b.dataset.test === 'graylog' && SET.outputs.graylog.protocol === 'udp' ? 'set.out_sent_udp' : 'set.out_sent')); }
     catch (e) { say(e.message, true); }
   }; });
+}
+function renderLinks() {
+  const l = SET.links;
+  let old = '';
+  try { old = localStorage.getItem('aunox.packHost'); } catch (e) { /* optional */ }     // where 0.14.0 and older kept it
+  $('packHost').value = l.aunox || old || location.hostname;
+  $('nfHost').value = l.netflow || (SET.outputs.graylog.host === 'graylog' ? 'graylog' : '');
+  $('clUrl').value = l.cloudlogs; $('m365').open = !!l.cloudlogs;
 }
 function renderFeeds() {
   const t = NOX.t, esc = NOX.esc, h = HEALTH, now = h.now;
@@ -93,16 +126,14 @@ async function saveSenders(list) {
 
 async function load() {
   SET = await NOX.api('/api/settings');
-  let host = location.hostname;
-  try { host = localStorage.getItem('aunox.packHost') || host; } catch (e) { /* optional */ }
-  $('packHost').value = host; packLinks();
+  renderLinks();
   renderDetector();
   renderOutputs();
   renderSenders();
 }
 
 async function health() {
-  try { HEALTH = await NOX.api('/api/health'); renderFeeds(); } catch (e) { /* next round */ }
+  try { HEALTH = await NOX.api('/api/health'); renderFeeds(); renderScheme(); } catch (e) { /* next round */ }
 }
 
 (async function start() {
@@ -110,7 +141,7 @@ async function health() {
   if (new URLSearchParams(location.search).get('welcome')) $('welcome').hidden = false;
   await load(); await health();
   setInterval(() => { if (!document.hidden) health(); }, 5000);
-  $('packHost').addEventListener('input', packLinks);
+  $('packHost').oninput = $('nfHost').oninput = packLinks;
   $('clearSenders').onclick = () => saveSenders([]);
   $('logout').onclick = async () => { await NOX.post('/api/logout'); location.href = '/login'; };
 })();

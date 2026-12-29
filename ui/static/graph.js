@@ -924,6 +924,7 @@ function prepare(full) {
 
 // ---- drawing --------------------------------------------------------------
 function colors(n) {
+  if (n.quiet) return { c0: '#4a586b', c1: '#5a697e', c2: '#6d7d94', mid: '60%', ring: '#8b9ab0', w: 1.5 };      // a tenant nobody signed in to in this period
   const Gr = '#2fbf71', Gd = '#1f7a4c', o = n.att_out ? n.lvl_out || 2 : 0, v = n.att_in ? n.lvl_in || 2 : 0;
   const ring = v ? LEVEL[v] : (o ? LEVEL_RIM[o] : '#7ee0a8'), w = v ? 4 : 1.5;     // attacked: a thick rim in the level's colour
   if (o) return { c0: LEVEL[o], c1: LEVEL[o], c2: LEVEL[o], mid: '60%', ring, w };
@@ -975,6 +976,7 @@ function render() {
   const vis = new Set(); E.forEach((e) => { vis.add(e.a); vis.add(e.b); });
   // without a line, but still worth seeing: attackers whose targets do not exist, unusual logs, new hosts
   d.nodes.forEach((n) => { if ((n.att_out || (!S.onlyAtt && (n.new || n.finds))) && picked(n)) vis.add(n.ip); });
+  if (!S.onlyAtt && !S.onlyNew && !S.hideCats.has(NOX.SIGNINS)) d.nodes.forEach((n) => { if (n.quiet && picked(n)) vis.add(n.ip); });
   if (S.sel && S.nodes[S.sel]) vis.add(S.sel);
   if (found) [...found.keys()].forEach((ip) => { if (picked(S.nodes[ip])) vis.add(ip); else found.delete(ip); });
   $('findInfo').textContent = found ? NOX.t('graph.find_n', { n: found.size }) : '';
@@ -1040,7 +1042,7 @@ function render() {
       const x = n.x + r * 0.72, y = n.y + r * 0.72;
       out += `<g transform="translate(${(x - 5).toFixed(1)} ${(y - 6).toFixed(1)})"><rect width="11" height="13" rx="2" fill="#fff" stroke="#0b111a" stroke-width="1.5"/><path d="M2.5 4h6M2.5 6.5h6M2.5 9h4" stroke="#223252" stroke-width="1.3"/></g>`;
     }
-    if (n.svc) out += `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${(r + 4).toFixed(1)}" fill="none" stroke="${SVC}" stroke-width="2"/>`;   // named in Settings
+    if (n.svc) out += `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${(r + 4).toFixed(1)}" fill="none" stroke="${n.quiet ? '#8b9ab0' : SVC}" stroke-width="2"/>`;   // named in Settings
     if (ROLE_RING[n.role]) out += `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${(r + 4).toFixed(1)}" fill="none" stroke="${ROLE_RING[n.role][0]}" stroke-width="2" stroke-dasharray="${ROLE_RING[n.role][1]}"/>`;
     out += n.agg ? `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r.toFixed(1)}" fill="#1c2c47" stroke="#5a7ab0" stroke-width="1.5" stroke-dasharray="3 3"/>` :
       (n.hv != null ? `<rect x="${(n.x - Math.min(r, 9)).toFixed(1)}" y="${(n.y - Math.min(r, 9)).toFixed(1)}" width="${(2 * Math.min(r, 9)).toFixed(1)}" height="${(2 * Math.min(r, 9)).toFixed(1)}" rx="2.5" fill="url(#${gid})" stroke="${c.ring}" stroke-width="${c.w}"/>` :
@@ -1391,6 +1393,7 @@ function renderTip() {
     (n.runs_on ? `<div>${esc(NOX.t('graph.runs_on'))}: <b>${esc(n.runs_on)}</b></div>` : '') +
     (n.role ? `<div>${esc(NOX.t('role.label'))}: <b>${esc(NOX.t('role.' + n.role))}</b></div>` : '') +
     (n.signs ? `<div style="color:${NOX.CATS[NOX.SIGNINS].color}"><b>${esc(NOX.t('graph.signins', { n: NOX.num(n.signs), u: NOX.num(n.signers) }))}</b></div>` : '') +
+    (n.quiet ? `<div>${esc(NOX.t('graph.signins_none', { a: NOX.ago(S.data.now - n.quiet) }))}</div>` : '') +
     (n.m365 ? '' : `<div>${esc(NOX.t('graph.connections'))}: <b>${NOX.num(n.conns - (n.signs || 0))}</b></div>` +
     `<div>${esc(NOX.t('graph.traffic'))}: <b>${NOX.bytes(bytes)}</b> · ${esc(NOX.t('graph.peers'))}: <b>${links}</b></div>`) +
     (ports ? `<div>${esc(NOX.t('graph.ports'))}: <span class="mono">${esc(ports)}</span></div>` : '') +
@@ -1434,6 +1437,7 @@ function renderSide() {
     const links = d.edges.filter((e) => e.a === sel.ip || e.b === sel.ip).length;
     $('selected').innerHTML = `<div style="font-size:18px;font-weight:600;color:#eef3f8">${esc(sel.name)}</div>` +
       `<div class="mono muted" style="font-size:13px;margin:4px 0 8px">${esc(NOX.addr(sel.ip))} · ${esc(groupLabel(sel.g))}</div>` +
+      (sel.quiet ? `<div style="font-size:13px;margin:0 0 8px">${esc(NOX.t('graph.signins_none', { a: NOX.ago(d.now - sel.quiet) }))}</div>` : '') +
       `<div class="kv"><div><span>${esc(NOX.t(sel.m365 ? 'graph.signins_k' : 'graph.traffic'))}</span><b>${sel.m365 ? NOX.num(sel.signs || 0) : NOX.bytes(sel.bytes)}</b></div><div><span>${esc(NOX.t('graph.peers'))}</span><b>${links}</b></div>` +
       `<div class="b"><span>${esc(NOX.t('graph.attacking_k'))}</span><b>${NOX.num(sel.att_out)}</b></div><div class="b"><span>${esc(NOX.t('graph.attacked_k'))}</span><b>${NOX.num(sel.att_in)}</b></div></div>` +
       `<a class="btn" style="width:100%;margin:10px 0" href="/host/${esc(sel.ip)}" target="_blank" rel="noopener">${esc(NOX.t('graph.open_host'))} ↗</a>` +

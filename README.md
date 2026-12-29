@@ -37,7 +37,8 @@ credentials. An optional second container finds unusual messages in the logs.
 - Microsoft 365 sign-ins, from the messages of cloudlogs2gelf (`log_source:m365`): counted by
   the time of the event, with higher limits for offices that share one address. The right
   password after repeated wrong ones is "serious" even if the second factor stopped it.
-  Each tenant is a circle in the Internet cloud; Objects → Tenants links it to a site and
+  Each tenant is a circle in the Internet cloud, gray when nobody signed in during the
+  chosen period; Objects → Tenants links it to a site and
   lists the addresses its people usually sign in from.
 - MITRE ATT&CK® technique labels. Alarms can be sent to Graylog or a webhook (off by default);
   they wait in aunox until the receiver has them.
@@ -110,7 +111,8 @@ Instead of the command above you can also use:
 Open `http://<address>:8090`:
 
 1. **Site and admin password.**
-2. **Connect Graylog.** The settings page has two content packs:
+2. **Connect Graylog.** The settings page draws the connections: enter the addresses in the boxes. Two content packs
+   stand above the Graylog they go on:
 
    | You have | Pack 1, NetFlow | Pack 2, Logs and alarms |
    |---|---|---|
@@ -122,11 +124,12 @@ Open `http://<address>:8090`:
    address of that Graylog and, if you want mail, the recipients. It holds a key: delete the file after installing.
 
    In Graylog: System → Content Packs → Upload → Install. Graylog creates the new streams **paused**: open
-   Streams and click **Start stream** on `aunox flows` / `aunox events`. The counters on the settings page then
-   move within seconds, and **Send a test** shows whether alarms arrive.
+   Streams and click **Start stream** on `aunox flows` / `aunox events`. The boxes turn green
+   within seconds, and **Send a test** shows whether alarms arrive.
 
    A Graylog that `--with-graylog` installed has all of this already. More Graylogs with logs get the pack
-   behind the link **Logs only**.
+   behind the link **Logs only**. For Microsoft 365 open that part of the scheme: it leads to
+   [cloudlogs2gelf](https://github.com/azlatovic/cloudlogs2gelf), which brings its own pack.
 3. **Name your networks** on the Objects page.
 
 ### Later

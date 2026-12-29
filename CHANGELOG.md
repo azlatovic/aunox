@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.2 - 2026-12-29
+- Graph: a Microsoft 365 tenant stays visible for 7 days after its last sign-in. Without sign-ins in the chosen period it is gray, and says when the last one was.
+
+## 0.14.1 - 2026-12-29
+- Settings: the connections are a scheme. Each content pack stands above the Graylog it goes on, with what it contains, and the addresses are entered in the boxes. The boxes say whether messages arrive. A part for Microsoft 365 leads to the page of cloudlogs2gelf and shows the address to enter there.
+- The address of aunox is stored on the server, no longer in the browser.
+
 ## 0.14.0 - 2026-12-29
 - Two content packs instead of four. Pack 1 for the Graylog that receives NetFlow, pack 2 for the one with the logs: it sends them to aunox, brings the input for the alarms and, with recipients, the alerts that send mail. One Graylog gets both. Installed packs keep working; before you install pack 2 on a Graylog that has "Aurum NOX events", "alarms" or "mail", uninstall those there.
 

@@ -329,6 +329,7 @@ def create_app(state) -> FastAPI:
                 "detector": {**state.engine.findings.status(), "beside": bool(getattr(getattr(state, "vector", None), "detector", ""))}, "log_sources": s.data.get("log_sources") or {},
                 "tenants": state.engine.m365.view(), "sites": s.sites(),
                 "outputs": {**s["outputs"], "graylog": {k: v for k, v in s["outputs"]["graylog"].items() if k != "key"}},      # the key stays here
+                "links": s["links"],
                 "outputs_state": state.engine.outputs.view() if state.engine.outputs else {},
                 "roles": s["roles"], "ignore_hosts": s["flows"]["ignore_hosts"],
                 "senders": s["senders"], "ports": s["ports"], "detection": s["detection"], "archives": s["archives"],
@@ -436,6 +437,18 @@ def create_app(state) -> FastAPI:
         """Switch the detector's findings on or off here; the detector itself runs elsewhere and is not touched."""
         body = await request.json()
         state.settings.data["detector"]["enabled"] = bool(body.get("enabled"))
+        state.settings.save()
+        return {"ok": True}
+
+    @app.post("/api/settings/links")
+    async def set_links(request: Request):
+        body = await request.json()
+        out = {k: str(body.get(k) or "").strip()[:300] for k in ("aunox", "netflow", "cloudlogs")}
+        if not all(re.fullmatch(r"[A-Za-z0-9.:_-]*", out[k]) for k in ("aunox", "netflow")):
+            raise HTTPException(400, "aunox and Graylog: type a name or an address, without http:// and port")
+        if out["cloudlogs"] and not re.fullmatch(r"https?://[A-Za-z0-9.\[\]:_-]+(/[^\s\"'<>]*)?", out["cloudlogs"]):
+            raise HTTPException(400, "cloudlogs2gelf: the address starts with https://")
+        state.settings.data["links"] = out
         state.settings.save()
         return {"ok": True}
 

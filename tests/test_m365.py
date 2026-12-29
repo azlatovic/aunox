@@ -167,6 +167,15 @@ def test_a_circle_for_each_tenant(env):
     assert [(p["ip"], p["conns"]) for p in h["peers"]] == [(office, 3)] and h["host"]["name"] == "Microsoft 365 · Alfa"
 
 
+def test_a_quiet_tenant_stays_on_the_graph(env):
+    _, _, eng = env
+    feed(eng, T, msg(T - 60, ip="198.51.100.9", out="success"))
+    at = lambda later, **k: {x["ip"]: x for x in eng.graph(30, now=T + later, **k)["nodes"]}.get("m365:t-1")
+    assert at(0)["conns"] == 1 and "quiet" not in at(0)
+    assert at(5 * 3600)["quiet"] == T and at(5 * 3600)["conns"] == 0
+    assert at(5 * 3600, inet="hidden") is None and at(8 * 86400) is None
+
+
 def test_an_address_that_is_not_ours(env):
     s, store, eng = env
     ip = "198.51.100.99"

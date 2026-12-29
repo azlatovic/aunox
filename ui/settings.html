@@ -27,31 +27,72 @@
     <p style="margin:10px 0 0;font-size:13px"><a href="/objects#networks" data-t="set.to_networks">Step 3: name your networks →</a></p>
   </section>
 
-  <section class="card">
-    <h3 data-t="set.packs">Graylog content packs</h3>
-    <p class="muted" style="margin:0 0 12px;font-size:13px;line-height:1.5" data-t="set.packs_text">In Graylog: System → Content Packs → Upload, then Install. Graylog creates the new stream paused: open Streams and click Start stream on “aunox flows” or “aunox events”. To remove: Uninstall on the same page. Nothing in existing streams is changed.</p>
-    <div class="row" style="margin-bottom:12px">
-      <label class="row" style="gap:8px;font-size:13px;color:#b6c2d2"><span data-t="set.address">Address of this aunox, as Graylog reaches it</span><input type="text" id="packHost" style="width:220px"></label>
-    </div>
-    <div class="grid2">
-      <div class="card" style="background:#0b111a">
-        <h3>1 · <span data-t="set.flows_pack">NetFlow</span></h3>
-        <p class="muted" style="font-size:13px;line-height:1.5;margin:0 0 10px"><span data-t="set.flows_pack_text">For the Graylog that receives NetFlow. Sends every flow to</span> <span class="mono" id="flowsPort"></span></p>
-        <a class="btn primary" id="dlFlows" download data-t="set.dl1">Download pack 1</a>
+  <section class="card" id="scheme">
+    <h3 data-t="set.packs">Connections</h3>
+    <div class="sch">
+      <div class="nd pk s1">
+        <h4 data-t="set.p1">Pack 1: NetFlow</h4><p data-t="set.p1_text">Sends flows to aunox</p>
+        <ul><li data-t="set.p1_a">Stream “aunox flows”</li><li data-t="set.p1_b">Output to aunox</li></ul>
+        <a class="btn small primary" id="dlFlows" download data-t="set.dl1">Download pack 1</a>
       </div>
-      <div class="card" style="background:#0b111a">
-        <h3>2 · <span data-t="set.logs_pack">Logs and alarms</span></h3>
-        <p class="muted" style="font-size:13px;line-height:1.5;margin:0 0 10px"><span data-t="set.logs_pack_text">For the Graylog with your logs.</span> <span class="mono" id="eventsPort"></span></p>
-        <div style="display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;align-items:center;font-size:13px;color:#b6c2d2;margin:0 0 10px">
-          <label for="g2Host" data-t="set.g2_host">Address of that Graylog</label><input type="text" id="g2Host" class="mono" placeholder="graylog.example.com" autocomplete="off">
-          <label for="ogMailTo" data-t="set.mail_to">Mail to (optional)</label><input type="text" id="ogMailTo" class="mono" placeholder="name@example.com" autocomplete="off">
+      <div class="how">
+        <b data-t="set.how">How to install a pack</b>
+        <ol><li data-t="set.how1">Download it</li><li data-t="set.how2">In Graylog: System → Content Packs → Upload</li><li data-t="set.how3">Install</li><li data-t="set.how4">Streams → Start stream on the new stream</li></ol>
+        <p data-t="set.how_text">Existing streams are not changed. To remove a pack: Uninstall on the same page.</p>
+      </div>
+      <div class="nd pk s2">
+        <h4 data-t="set.p2">Pack 2: logs and alarms</h4><p data-t="set.p2_text">Sends logs to aunox, takes its alarms, mails them</p>
+        <ul><li data-t="set.p2_a">Rules for logins and DHCP</li><li data-t="set.p2_b">Stream “aunox events”, output to aunox</li><li data-t="set.p2_c">Input “aunox alarms” with a key: delete the file after installing</li><li data-t="set.p2_d">5 mail alerts, if you enter an address</li></ul>
+        <label><span data-t="set.mail_to">Mail to (optional)</span><input type="text" id="ogMailTo" class="mono" placeholder="name@example.com" autocomplete="off"></label>
+        <p data-t="set.p2_note">Graylog needs a mail server in its own configuration. Older packs “Aurum NOX events”, “alarms” and “mail”: uninstall them there first.</p>
+        <a class="btn small primary" id="dlLogs" download data-t="set.dl2">Download pack 2</a>
+      </div>
+      <div class="ar in a1"><b>↓</b><span data-t="set.install_here">install here</span></div>
+      <div class="sm" id="schMsg" aria-live="polite"></div>
+      <div class="ar in a2"><b>↓</b><span data-t="set.install_here">install here</span></div>
+      <div class="nd n1">
+        <h4 data-t="set.gl_flows">Graylog with NetFlow</h4><p data-t="set.gl_flows_text">Receives flows from your routers</p>
+        <label><span data-t="set.addr">Address</span><input type="text" id="nfHost" class="mono" placeholder="10.0.0.8" autocomplete="off"></label>
+        <p id="nfState"></p>
+      </div>
+      <div class="ar f1"><span><b>→</b><span data-t="set.l_flows">flows</span><br><span id="flowsPort"></span></span></div>
+      <div class="nd n2">
+        <h4>aunox</h4><p data-t="set.this">This server</p>
+        <label><span data-t="set.address">Address, as Graylog reaches it</span><input type="text" id="packHost" class="mono" autocomplete="off"></label>
+      </div>
+      <div class="ar f2"><span><b>←</b><span data-t="set.l_logs">logs</span><br><span id="eventsPort"></span></span><span><b>→</b><span data-t="set.l_alarms">alarms</span><br><span id="alarmsPort"></span></span></div>
+      <div class="nd n3">
+        <h4 data-t="set.gl_logs">Graylog with logs</h4><p data-t="set.gl_logs_text">Holds the logs, sends the mail</p>
+        <label><span data-t="set.addr">Address</span><input type="text" id="g2Host" class="mono" placeholder="10.0.0.9" autocomplete="off"></label>
+        <p id="g2State"></p>
+        <button class="btn small" data-test="graylog" data-t="set.g2_test">Send a test alarm</button>
+      </div>
+    </div>
+    <details id="m365">
+      <summary data-t="set.m365">Microsoft 365 (optional)</summary>
+      <div class="up">
+        <div class="ar in u1"><b>↑</b><span data-t="set.install_here">install here</span></div>
+        <div class="ar u2"><b>↑</b><i></i><span><span data-t="set.l_audit">audit log, all the time</span><br>TCP 12202</span><i></i></div>
+        <div class="nd pk u3">
+          <h4 data-t="set.p3">Pack 3: Microsoft 365</h4><p data-t="set.p3_text">Goes on the Graylog with logs. Downloaded on the page of cloudlogs2gelf, not here</p>
+          <div class="c3"><ul><li data-t="set.p3_a">Input, TCP 12202</li><li data-t="set.p3_b">Stream “Cloud: Microsoft 365”</li><li data-t="set.p3_c">Dashboard</li></ul>
+          <ul><li data-t="set.p3_d">Alert: role assigned</li><li data-t="set.p3_e">Alert: app consent or credential</li><li data-t="set.p3_f">Alert: mail forwarding or rule</li></ul>
+          <ul><li data-t="set.p3_g">Alert: auditing turned off</li><li data-t="set.p3_h">Alert: many failed sign-ins (pack 2 mails these too)</li><li data-t="set.p3_i">Alert: collector errors, silent</li></ul></div>
         </div>
-        <p id="g2Own" class="muted" style="font-size:13px;margin:0 0 10px" data-t="set.g2_own" hidden></p>
-        <div class="row"><a class="btn primary" id="dlLogs" download data-t="set.dl2">Download pack 2</a>
-        <button class="btn" data-test="graylog" data-t="set.out_test">Send a test</button> <span id="g2Msg" style="font-size:13px" aria-live="polite"></span></div>
-        <p class="muted" style="font-size:12px;line-height:1.5;margin:10px 0 0"><span data-t="set.logs_only_text">One more Graylog with logs?</span> <a id="dlEvents" download data-t="set.logs_only">Logs only</a></p>
+        <div class="ar in u4"><b>↑</b><span data-t="set.dl_there">download there</span></div>
+        <div class="nd u5">
+          <h4>cloudlogs2gelf</h4><p data-t="set.cl_text">A separate program that reads the audit log from Microsoft 365: github.com/azlatovic/cloudlogs2gelf</p>
+          <div class="c3">
+            <div><label><span data-t="set.cl_addr">Address of its page</span><input type="text" id="clUrl" class="mono" placeholder="https://10.0.0.9:8443" autocomplete="off"></label><button class="btn small" id="clOpen" data-t="set.cl_open">Open its page</button></div>
+            <div><b data-t="set.cl_there">There, in “2. Connect Graylog”</b><ol><li data-t="set.cl_1">Enter who gets the mail, Save</li><li data-t="set.cl_2">Download content pack</li><li data-t="set.cl_3">Install it in Graylog, start its stream</li><li data-t="set.cl_4">Enter the address, Save and test</li></ol></div>
+            <div><label><span data-t="set.cl_gelf">Address to enter there</span><input type="text" id="clGelf" class="mono" readonly></label><button class="btn small" id="clCopy" data-t="set.copy">Copy</button></div>
+          </div>
+        </div>
       </div>
-    </div>
+    </details>
+    <p id="where" class="muted" aria-live="polite" style="margin:14px 0;font-size:13px;line-height:1.5"></p>
+    <div class="row"><button class="btn small primary" id="saveLinks" data-t="set.save">Save</button><span id="g2Msg" style="font-size:13px" aria-live="polite"></span>
+      <span class="muted" style="font-size:12px;margin-left:auto"><span data-t="set.logs_only_text">One more Graylog with logs?</span> <a id="dlEvents" download data-t="set.logs_only">Logs only</a></span></div>
   </section>
 
   <section class="card">
@@ -72,7 +113,7 @@
     <p class="muted" style="margin:0 0 12px;font-size:13px;line-height:1.5" data-t="set.outputs_text">Off until you switch it on. An alarm is sent when it opens and again when its level rises.</p>
     <div class="out">
       <label><input type="checkbox" id="ogOn"> <b>Graylog</b></label>
-      <input type="text" id="ogHost" class="mono" style="width:190px" placeholder="graylog.example.com" aria-label="Graylog">
+      <span class="mono" id="ogHost" style="min-width:120px"></span>
       <input type="text" id="ogPort" class="mono" style="width:80px" inputmode="numeric" aria-label="Port">
       <select id="ogProto" aria-label="Protocol"><option value="http">GELF HTTP</option><option value="tcp">GELF TCP</option><option value="udp">GELF UDP</option></select>
       <label><span data-t="set.out_from">from level</span> <select id="ogLevel"><option value="1" data-t="level.1">Reconnaissance</option><option value="2" data-t="level.2">Attempt</option><option value="3" data-t="level.3">Confirmed</option><option value="4" data-t="level.4">Serious</option></select></label>

@@ -136,6 +136,19 @@ def test_one_pack_for_the_graylog_with_the_logs(tmp_path):
     assert get()["rev"] == 3
 
 
+def test_addresses_of_the_scheme(tmp_path):
+    st, c = make(tmp_path)
+    st.engine.outputs = None
+    c.post("/api/setup", json={"password": "long-enough-pw"})
+    post = lambda **k: c.post("/api/settings/links", json=k).status_code
+    ok = {"aunox": "10.20.1.5", "netflow": "graylog.example.com", "cloudlogs": "https://10.20.1.9:8443"}
+    assert post(**ok) == 200 and c.get("/api/settings").json()["links"] == ok
+    assert Settings(tmp_path / "aunox.yaml")["links"] == ok
+    for bad in ({"netflow": "http://10.20.1.8"}, {"aunox": "a b"}, {"cloudlogs": "javascript:alert(1)"}, {"cloudlogs": "https://x/<b>"}):
+        assert post(**bad) == 400
+    assert post(**{**ok, "cloudlogs": ""}) == 200
+
+
 def test_the_key_for_alarms_stays_secret(tmp_path):
     st, c = make(tmp_path)
     st.engine.outputs = None

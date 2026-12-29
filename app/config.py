@@ -82,6 +82,9 @@ DEFAULTS: dict[str, Any] = {
                     "pack_hash": "", "pack_rev": 0},
         "webhook": {"enabled": False, "url": "", "min_level": 3},
     },
+    # the scheme on the settings page: this aunox as Graylog reaches it, the Graylog with NetFlow, the page of
+    # cloudlogs2gelf. Only shown and written into content packs; the Graylog with the logs is outputs.graylog.host
+    "links": {"aunox": "", "netflow": "", "cloudlogs": ""},
     # learned normal traffic: after learn_days, traffic never seen before is "new behaviour"
     "baseline": {"enabled": True, "learn_days": 7, "normal_after_days": 2, "keep_days": 30,
                  "max_entries": 200000, "events": True},

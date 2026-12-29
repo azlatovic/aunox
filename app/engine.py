@@ -1176,6 +1176,13 @@ class Engine:
                 e["mon"] = False
                 e["last"] = max(e["last"], a["last"])
 
+        # a tenant without sign-ins in this period stays on the graph for a week: gray, with the time of the last one
+        if inet != "hidden":
+            for tid, t in self.m365.tenants.items():
+                svc = f"m365:{tid}"
+                if svc not in nodes and t.get("last", 0) > now - 7 * 86400:
+                    node(svc)["quiet"] = int(t["last"])
+
         new_min = int(self.s["ui"]["new_host_minutes"])
         for ip, h in self.hosts.items():   # hosts announced by DHCP or a login appear before their first flow
             if h["first_seen"] >= now - new_min * 60 and h["first_seen"] > self.installed + new_min * 60 and self.s.is_internal(ip) and self.exists(ip) \
