@@ -79,6 +79,11 @@
       <div class="row"><a class="btn small" id="dlAlarms" download data-t="set.out_pack">Download input for Graylog</a>
       <button class="btn small" id="newKey" data-t="set.out_newkey">New key</button><span id="keyMsg" style="font-size:13px"></span></div>
     </div>
+    <div class="outnote" id="ogMail">
+      <p data-t="set.mail_text">Mail is sent by Graylog.</p>
+      <div class="row"><label><span data-t="set.mail_to">Mail to</span> <input type="text" id="ogMailTo" class="mono" style="width:300px" placeholder="name@example.com" autocomplete="off"></label>
+      <a class="btn small" id="dlMail" download data-t="set.mail_pack">Download mail alerts for Graylog</a></div>
+    </div>
     <p class="outnote" id="ogPlain" data-t="set.out_plain" hidden>TCP and UDP do not say whether Graylog has the alarm: some may get lost.</p>
     <div class="out">
       <label><input type="checkbox" id="owOn"> <b>Webhook</b></label>

@@ -14,6 +14,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import quote
 import uuid
 from datetime import datetime, timezone
 
@@ -82,7 +83,9 @@ class Outputs:
         for out in OUTPUTS:
             cfg = self.s["outputs"][out]
             sent = a["detail"].setdefault("sent", {}) if cfg["enabled"] else {}
-            if not cfg["enabled"] or level < int(cfg["min_level"]) or level <= int(sent.get(out, 0)):
+            # a scan by one of our own hosts always goes to Graylog, though scans are the lowest level
+            wanted = level >= int(cfg["min_level"]) or (out == "graylog" and a["rule"].endswith("_scan") and self.s.is_internal(a["src"]))
+            if not cfg["enabled"] or not wanted or level <= int(sent.get(out, 0)):
                 continue
             aid = a["detail"].setdefault("alarm_id", uuid.uuid4().hex)
             key = (out, a["detail"]["account_key"]) if a["rule"] == "account_attack" else None
@@ -105,7 +108,7 @@ class Outputs:
             n = name_of(ip)
             return n if n == ip or is_node(ip) else f"{n} ({ip})"
         targets = sorted((t for t in a["targets"] if t != "?"), key=lambda t: -a["targets"][t])
-        d, site = a["detail"], self.s["site"].get("name", "")
+        d, site, url = a["detail"], self.s["site"].get("name", ""), self.s["outputs"]["graylog"].get("url", "")
         if a["rule"] == "account_attack":
             text = f"{LEVELS[level].capitalize()}: Account {d['account']} attacked from {d['sources']} addresses, last {full(a['src'])}"
         else:
@@ -120,6 +123,7 @@ class Outputs:
         return {"product": "Aurum NOX", "site": site, "event": event, "level": level, "level_name": LEVELS[level], "rule": a["rule"],
                 "mitre": mitre.ids(a["rule"], self.s.is_internal(a["src"]), d.get("why", "")),
                 "text": f"[Aurum NOX{' ' + site if site else ''}] {text}", "source_ip": a["src"], "source_name": name_of(a["src"]),
+                "inside": self.s.is_internal(a["src"]), "link": f"{url}/host/{quote(a['src'])}" if url else "",
                 "targets": [name_of(t) if is_node(t) else t for t in targets[:20]], "target_names": d.get("target_names", []), "target_site": target_site, "target_count": len(targets), "attempts": a["count"], "users": d.get("users", [])[:20],
                 "ports": d.get("ports", [])[:20], "started": a["start"], "time": now,
                 "alarm_id": alarm_id, "last_attempt": max(d.get("event_last") or 0, a.get("seen") or 0) or a["last"],
@@ -133,7 +137,7 @@ class Outputs:
         """Send a test message now; raises if it cannot be sent."""
         now, site = int(time.time()), self.s["site"].get("name", "")
         self.send(out, {"product": "Aurum NOX", "site": site, "event": "test", "level": 0, "level_name": "test", "rule": "test", "mitre": [],
-                        "text": f"[Aurum NOX{' ' + site if site else ''}] Test message", "source_ip": "", "source_name": "", "targets": [], "target_names": [], "target_site": "",
+                        "text": f"[Aurum NOX{' ' + site if site else ''}] Test message", "source_ip": "", "source_name": "", "targets": [], "target_names": [], "target_site": "", "inside": False, "link": "",
                         "target_count": 0, "attempts": 0, "users": [], "ports": [], "started": now, "time": now,
                         "alarm_id": uuid.uuid4().hex, "last_attempt": now, "tenant": "", "tenant_id": ""})
         self.retry_now()            # the way is clear: whatever waits goes out as well
@@ -227,9 +231,10 @@ class Outputs:
         gelf = self._base(m["text"], m["time"], SYSLOG.get(m["level"], 6), "alarm")
         for k in ("level", "target_count", "attempts"):             # numbers, always
             gelf["_aunox_" + k] = int(m[k])
-        for k in ("event", "level_name", "rule", "site", "target_site", "source_ip", "source_name", "alarm_id"):
-            if m[k] != "":
+        for k in ("event", "level_name", "rule", "site", "target_site", "source_ip", "source_name", "alarm_id", "link"):
+            if m.get(k, "") != "":
                 gelf["_aunox_" + k] = str(m[k])
+        gelf["_aunox_inside"] = "yes" if m.get("inside") else "no"
         for k in ("mitre", "targets", "target_names", "users", "ports"):
             if m[k]:
                 gelf["_aunox_" + k] = ", ".join(str(x) for x in m[k])

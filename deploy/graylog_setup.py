@@ -2,7 +2,8 @@
 
 Runs during the installation, until it has succeeded once, inside a short-lived aunox container. It does what an administrator would click in
 Graylog; aunox itself never talks to the Graylog API and keeps no password. Safe to run again: what is there is left alone.
-Environment: GRAYLOG_PASSWORD, LOG_GB (disk for logs).
+With MAIL_TO it only sets up the mail alerts; deploy/mail.sh runs it that way.
+Environment: GRAYLOG_PASSWORD, LOG_GB (disk for logs), MAIL_TO (recipients, with commas), AUNOX_URL (page of aunox).
 """
 
 import base64
@@ -84,8 +85,37 @@ def limit_disk(gb: int) -> None:
     call("PUT", f"/system/indices/index_sets/{s['id']}", s)
 
 
+def mail(to: list[str]) -> None:
+    """Alerts and mail notification; a second run changes the recipients. Then a test mail."""
+    s = Settings(CONFIG_FILE)
+    g = s.data["outputs"]["graylog"]
+    if to != g.get("mail_to"):
+        g.update(mail_to=to, mail_rev=int(g.get("mail_rev") or 0) + 1)
+    if not g.get("url"):
+        g["url"] = os.environ.get("AUNOX_URL", "")
+    s.save()
+    pack = packs.mail_pack(to, int(g["mail_rev"]))
+    new, title = install(pack), pack["entities"][0]["data"]["title"]["@value"]
+    note = next((n for n in call("GET", "/events/notifications?per_page=200")["notifications"] if n["title"] == title), None)
+    if not note:
+        raise SystemExit(f"  ERROR: Graylog has no notification \"{title}\". Uninstall the pack \"{pack['name']}\" there and run this again")
+    if not new and note["config"]["email_recipients"] != to:
+        note["config"]["email_recipients"] = to
+        call("PUT", f"/events/notifications/{note['id']}", note)
+    print("  OK: mail alerts are set up in Graylog")
+    try:
+        call("POST", f"/events/notifications/{note['id']}/test")
+        print(f"  OK: Graylog sent a test mail to {', '.join(to)}")
+    except Refused as e:
+        raise SystemExit(f"  ERROR: Graylog could not send the test mail: {e}")
+
+
 def main() -> None:
     wait()
+    to = [x for x in os.environ.get("MAIL_TO", "").replace(",", " ").split() if x]
+    if to:
+        mail(to)
+        return
     new = install(packs.inputs_pack())
     if new:
         print("  OK: Graylog listens for syslog, NetFlow and Beats")

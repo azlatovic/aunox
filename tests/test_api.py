@@ -78,6 +78,25 @@ def test_host_actions(tmp_path):
     assert c.get("/api/graph?window=30&inet=all").status_code == 400
 
 
+def test_mail_alerts_as_a_content_pack(tmp_path):
+    st, c = make(tmp_path)
+    st.engine.outputs = None
+    c.post("/api/setup", json={"password": "long-enough-pw"})
+    assert c.get("/api/contentpack/mail").status_code == 400                       # nobody would get it
+    g = {"enabled": True, "host": "10.20.1.8", "port": 12203, "protocol": "http", "min_level": 2}
+    assert c.post("/api/settings/outputs", json={"graylog": {**g, "mail_to": "not an address"}}).status_code == 400
+    assert c.post("/api/settings/outputs", json={"graylog": {**g, "mail_to": "a@example.com; b@example.com"}}).status_code == 200
+    p = c.get("/api/contentpack/mail").json()
+    note, alerts = p["entities"][0], p["entities"][1:]
+    assert note["data"]["config"]["email_recipients"] == ["a@example.com", "b@example.com"]
+    assert len(alerts) == 5 and all(x["data"]["notifications"][0]["notification_id"]["@value"] == note["id"] for x in alerts)
+    assert st.settings["outputs"]["graylog"]["key"] not in str(p)
+    c.post("/api/settings/outputs", json={"graylog": g})                           # an older page does not wipe the recipients
+    assert c.get("/api/contentpack/mail").json()["rev"] == p["rev"]
+    c.post("/api/settings/outputs", json={"graylog": {**g, "mail_to": "c@example.com"}})
+    assert c.get("/api/contentpack/mail").json()["rev"] == p["rev"] + 1             # Graylog refuses a second pack with the same number
+
+
 def test_everything_unusual_becomes_normal_but_not_what_came_later(tmp_path):
     st, c = make(tmp_path)
     c.post("/api/setup", json={"password": "long-enough-pw"})

@@ -444,14 +444,20 @@ def create_app(state) -> FastAPI:
         g, w = body.get("graylog") or {}, body.get("webhook") or {}
         try:
             was = state.settings["outputs"]["graylog"]
+            to = g["mail_to"] if "mail_to" in g else was.get("mail_to") or []
+            to = [x for x in re.split(r"[\s,;]+", to if isinstance(to, str) else " ".join(map(str, to))) if x]
             out = {"graylog": {"enabled": bool(g.get("enabled")), "host": str(g.get("host", "")).strip()[:253], "port": int(g.get("port") or 12203),
                                "key": was.get("key", ""), "key_rev": was.get("key_rev", 0),
+                               "mail_to": to, "mail_rev": int(was.get("mail_rev") or 0) + (to != (was.get("mail_to") or [])),
+                               "url": str(request.base_url).rstrip("/"),        # as the administrator reached it: for links in alarms
                                "protocol": g.get("protocol") if g.get("protocol") in ("tcp", "udp") else "http", "min_level": int(g.get("min_level", 2))},
                    "webhook": {"enabled": bool(w.get("enabled")), "url": str(w.get("url", "")).strip()[:2000], "min_level": int(w.get("min_level", 3))}}
         except (TypeError, ValueError):
             raise HTTPException(400, "port and level are numbers")
         if not 0 < out["graylog"]["port"] < 65536 or not all(1 <= o["min_level"] <= 4 for o in out.values()):
             raise HTTPException(400, "port 1-65535, level 1-4")
+        if len(to) > 20 or not all(re.fullmatch(r"[A-Za-z0-9.!#$%&*+/=?^_`|~-]+@[A-Za-z0-9.-]+", x) and len(x) < 255 for x in to):
+            raise HTTPException(400, "Mail: addresses like name@example.com, with a comma between them")
         if out["graylog"]["enabled"] and not re.fullmatch(r"[A-Za-z0-9.:_-]+", out["graylog"]["host"]):
             raise HTTPException(400, "Graylog: type a name or an address")
         if (out["webhook"]["enabled"] or out["webhook"]["url"]) and not re.fullmatch(r"https?://[^\s/]+\S*", out["webhook"]["url"]):
@@ -525,8 +531,13 @@ def create_app(state) -> FastAPI:
                 _new_key()
                 state.settings.save()
             pack = packs.alarms_pack(g["key"], int(g["key_rev"]), int(g["port"]))
+        elif role == "mail":
+            g = state.settings["outputs"]["graylog"]
+            if not g.get("mail_to"):
+                raise HTTPException(400, "enter who gets the mail and save first")
+            pack = packs.mail_pack(g["mail_to"], int(g.get("mail_rev") or 0))
         else:
-            raise HTTPException(404, "role is flows, events or alarms")
+            raise HTTPException(404, "role is flows, events, alarms or mail")
         return Response(json.dumps(pack, indent=2), media_type="application/json",
                         headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="aunox-{role}.json"'})
 

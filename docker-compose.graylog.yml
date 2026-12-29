@@ -56,6 +56,16 @@ services:
       GRAYLOG_HTTP_BIND_ADDRESS: 0.0.0.0:9000
       GRAYLOG_HTTP_EXTERNAL_URI: "http://${GRAYLOG_ADDRESS:-localhost}:9000/"
       GRAYLOG_MONGODB_URI: mongodb://mongodb:27017/graylog
+      # mail for alerts: set by deploy/mail.sh
+      GRAYLOG_TRANSPORT_EMAIL_ENABLED: "${MAIL_ENABLED:-false}"
+      GRAYLOG_TRANSPORT_EMAIL_HOSTNAME: "${MAIL_SERVER:-localhost}"
+      GRAYLOG_TRANSPORT_EMAIL_PORT: "${MAIL_PORT:-587}"
+      GRAYLOG_TRANSPORT_EMAIL_USE_AUTH: "${MAIL_AUTH:-false}"
+      GRAYLOG_TRANSPORT_EMAIL_AUTH_USERNAME: "${MAIL_USER:-}"
+      GRAYLOG_TRANSPORT_EMAIL_AUTH_PASSWORD: "${MAIL_PASSWORD:-}"
+      GRAYLOG_TRANSPORT_EMAIL_USE_TLS: "${MAIL_STARTTLS:-true}"
+      GRAYLOG_TRANSPORT_EMAIL_USE_SSL: "${MAIL_SSL:-false}"
+      GRAYLOG_TRANSPORT_EMAIL_FROM_EMAIL: "${MAIL_FROM:-aunox@localhost}"
       GRAYLOG_SELFSIGNED_STARTUP: "true"    # makes the certificates between Graylog and the data node by itself
     ports:
       - "9000:9000/tcp"              # Graylog's web page

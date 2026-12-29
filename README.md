@@ -129,8 +129,21 @@ Open `http://<address>:8090`:
 **Update:** run the same command again. Data, settings and passwords are kept, and the old
 program stays in `/opt/aunox.bak-<time>`.
 
-**Alarms to people** are made in Graylog: Alerts → Event Definitions, with the query
-`log_source:aunox AND aunox_type:alarm AND aunox_level:>=2` and a notification of your choice.
+**Alarms by mail** are sent by Graylog. With a Graylog installed by aunox run
+`sudo bash /opt/aunox/deploy/mail.sh`: it asks for your mail server and the recipients, installs the alerts
+and sends a test mail. With your own Graylog set `transport_email_*` in its `server.conf`, then in aunox
+Settings → Send alarms enter **Mail to**, **Download mail alerts for Graylog** and install that pack.
+
+| Mail | When |
+|---|---|
+| `aunox: serious` | a login succeeded after guessing, or one source scanned and guessed passwords |
+| `aunox: password guessing` | from inside, or against Microsoft 365; the same source at most once an hour |
+| `aunox: scan from inside` | one of your own hosts scans; at most once an hour |
+| `aunox: errors`, `aunox: silent` | a feed is missing, or aunox itself has stopped |
+
+Scans and password guessing from the Internet raise alarms in aunox but no mail: they never stop.
+If Graylog itself stops, nobody sends mail. Let your monitoring watch its port 9000.
+Microsoft 365 no longer takes a user name and password for sending; use a relay or Graylog's OAuth 2.0 settings.
 
 **Notes for devices**
 

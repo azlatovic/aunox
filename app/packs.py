@@ -8,7 +8,8 @@ Events pack: pipeline rules that set graph_* fields (logins, DHCP),
 
 The container's address and port are pack parameters; the download from the
 setup page fills them in as defaults, the admin can still change them in
-Graylog's install dialog.
+Graylog's install dialog. The alarms pack is the input for the alarms of aunox (with a key), the mail pack the
+alerts and the notification that turn them into mail.
 """
 
 from __future__ import annotations
@@ -194,5 +195,69 @@ def alarms_pack(key: str, rev: int = 1, port: int = 12203) -> dict:
                          "decompress_size_limit": _i(8388608), "charset_name": _s("UTF-8"),
                          "authorization_header_name": _s(KEY_HEADER), "authorization_header_value": _s(key)},
                  })], "", 0, rev=rev)
+    pack["parameters"] = []
+    return pack
+
+
+MAIL_REV = 1                 # raise it when the alerts below change
+MAIL_BODY = """${event_definition_title}
+${event_definition_description}
+${if event.fields.what}
+What:   ${event.fields.what}${end}${if event.fields.target}
+Target: ${event.fields.target}${end}${if event.fields.when}
+When:   ${event.fields.when} (UTC)${end}${if event.fields.link}
+aunox:  ${event.fields.link}${end}
+
+Alert time: ${event.timestamp}
+${if backlog}
+Messages:
+${foreach backlog message}- ${message.message}
+${end}${end}
+--
+Sent by Graylog for Aurum NOX
+"""
+
+
+def mail_pack(to: list[str], rev: int = 0) -> dict:
+    """Alerts on what aunox reports, and the one mail notification they all use. Holds no key."""
+    if not to:
+        raise ValueError("no recipient")
+    mail = _id("notification-mail")
+    fields = {"site": "${source.aunox_site}", "target": "${source.aunox_targets}", "when": "${source.event_time}", "link": "${source.aunox_link}",
+              "what": "${source.aunox_level_name}, ${source.aunox_rule} from ${source.aunox_source_name} (${source.aunox_source_ip})",
+              "source_ip": "${source.aunox_source_ip}"}
+    entities = [_entity("notification", mail, {
+        "title": _s("aunox mail"), "description": _s("Mail for the alerts of Aurum NOX. Recipients can be changed here."),
+        "config": {"type": "email-notification-v1", "sender": _s(""),            # empty: the sender from Graylog's own settings
+                   "subject": _s("${if event.fields.site}[${event.fields.site}] ${end}${event_definition_title}${if event.fields.what}: ${event.fields.what}${end}"),
+                   "body_template": _s(MAIL_BODY), "html_body_template": _s(""), "email_recipients": list(to), "user_recipients": [],
+                   "time_zone": _s("UTC")}})]
+
+    def alert(title: str, text: str, query: str, priority: int, minutes: int, quiet: int = 0, count: tuple | None = None) -> None:
+        """One mail per message, or with `count` when that many arrive. `quiet`: minutes before the same source (or fault) mails again."""
+        left = {"expr": "number-ref", "ref": "count()"}
+        entities.append(_entity("event_definition", _id("alert-" + title), {
+            "title": _s(title), "description": _s(text), "priority": _i(priority), "alert": _b(True),
+            "config": {"type": "aggregation-v1", "query": _s("log_source:aunox AND " + query), "query_parameters": [], "filters": [], "streams": [],
+                       "group_by": [], "series": [{"type": "count", "id": "count()", "field": None}] if count else [],
+                       "conditions": {"expression": {"expr": count[0], "left": left, "right": {"expr": "number", "value": count[1]}} if count else None},
+                       "search_within_ms": minutes * 60000, "execute_every_ms": minutes * 60000,        # equal: every message is searched once
+                       "use_cron_scheduling": False, "event_limit": 0 if count else 100},
+            "field_spec": {} if count else {k: {"data_type": "string", "providers": [{"type": "template-v1", "template": v, "require_values": False}]}
+                                            for k, v in fields.items()},
+            "key_spec": ["source_ip"] if quiet and not count else [],
+            "notification_settings": {"grace_period_ms": quiet * 60000, "backlog_size": 5},
+            "notifications": [{"notification_id": _s(mail), "notification_parameters": None}], "storage": [], "is_scheduled": _b(True)}))
+
+    alarm, status = "aunox_type:alarm AND ", "aunox_type:status"
+    alert("aunox: serious", "A login succeeded after guessing, or one source scanned and guessed passwords.", alarm + "aunox_level:>=3", 3, 1)
+    alert("aunox: password guessing", "Repeated failed logins from inside, or against Microsoft 365. From the Internet they are too common for mail.",
+          alarm + "aunox_level:2 AND (aunox_inside:yes OR _exists_:tenant)", 2, 1, 60)
+    alert("aunox: scan from inside", "One of your own hosts scans the network.", alarm + "aunox_level:1 AND aunox_inside:yes", 2, 1, 60)
+    alert("aunox: errors", "aunox reports a fault, for example no NetFlow or no logs for 10 minutes.", status + " AND aunox_state:error", 2, 15, 360, (">=", 2))
+    alert("aunox: silent", "No status message from aunox in 15 minutes.", status, 3, 15, 360, ("<", 1))
+    pack = _pack("mail", f"Mail alerts for Aurum NOX (v{__version__})",
+                 "Alerts for attacks, faults and silence of Aurum NOX, and the mail notification they use. Graylog needs a mail server in its "
+                 "own configuration (transport_email_*), and aunox must send its alarms to this Graylog.", entities, "", 0, rev=MAIL_REV * 1000 + rev)
     pack["parameters"] = []
     return pack

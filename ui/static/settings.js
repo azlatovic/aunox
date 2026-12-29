@@ -23,7 +23,7 @@ function renderDetector() {
 }
 function renderOutputs() {
   const o = SET.outputs, t = NOX.t, g = o.graylog, w = o.webhook;
-  $('ogOn').checked = g.enabled; $('ogHost').value = g.host; $('ogPort').value = g.port; $('ogProto').value = g.protocol; $('ogLevel').value = g.min_level;
+  $('ogOn').checked = g.enabled; $('ogHost').value = g.host; $('ogPort').value = g.port; $('ogProto').value = g.protocol; $('ogLevel').value = g.min_level; $('ogMailTo').value = (g.mail_to || []).join(', ');
   $('owOn').checked = w.enabled; $('owUrl').value = w.url; $('owLevel').value = w.min_level;
   const http = () => { const on = $('ogProto').value === 'http'; $('ogHttp').hidden = !on; $('ogPlain').hidden = on; };
   http();
@@ -31,6 +31,11 @@ function renderOutputs() {
   $('dlAlarms').onclick = async (ev) => {      // the pack must fit the port on the page
     ev.preventDefault();
     try { await save(); await again(); location.href = '/api/contentpack/alarms'; } catch (e) { say(e.message, true); }
+  };
+  $('dlMail').onclick = async (ev) => {
+    ev.preventDefault();
+    if (!$('ogMailTo').value.trim()) { say(t('set.mail_who'), true); return; }
+    try { await save(); await again(); say(''); location.href = '/api/contentpack/mail'; } catch (e) { say(e.message, true); }
   };
   $('newKey').onclick = async () => {
     if ($('newKey').dataset.sure !== '1') { $('newKey').dataset.sure = '1'; $('newKey').textContent = t('set.out_newkey_sure'); $('keyMsg').textContent = t('set.out_newkey_text'); return; }
@@ -40,7 +45,7 @@ function renderOutputs() {
   const st = (k) => { const s = SET.outputs_state[k] || {}; return !o[k].enabled ? '' : (s.waiting ? t('set.out_waiting', { n: s.waiting }) + ' · ' : '') + (s.dropped ? t('set.out_dropped', { n: s.dropped }) + ' · ' : '') + (s.error ? t('set.out_err', { e: s.error }) : s.last ? t('set.out_ok', { t: NOX.dateTime(s.last), n: s.sent }) : t('set.out_idle')); };
   $('ogState').textContent = st('graylog'); $('owState').textContent = st('webhook');
   const save = async () => {
-    await NOX.post('/api/settings/outputs', { graylog: { enabled: $('ogOn').checked, host: $('ogHost').value, port: $('ogPort').value, protocol: $('ogProto').value, min_level: $('ogLevel').value },
+    await NOX.post('/api/settings/outputs', { graylog: { enabled: $('ogOn').checked, host: $('ogHost').value, port: $('ogPort').value, protocol: $('ogProto').value, min_level: $('ogLevel').value, mail_to: $('ogMailTo').value },
       webhook: { enabled: $('owOn').checked, url: $('owUrl').value, min_level: $('owLevel').value } });
   };
   const say = (msg, bad) => { $('outMsg').textContent = msg; $('outMsg').className = bad ? 'err' : 'ok'; };

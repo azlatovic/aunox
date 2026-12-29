@@ -16,7 +16,7 @@ STEP = Path(__file__).resolve().parent.parent / "deploy" / "graylog_setup.py"
 
 @pytest.fixture
 def graylog(monkeypatch, tmp_path):
-    g = {"packs": {}, "installed": {}, "resumed": [], "index_set": None, "refuse": None,
+    g = {"packs": {}, "installed": {}, "resumed": [], "index_set": None, "refuse": None, "notes": [], "mails": [], "mail_ok": True,
          "streams": [{"id": "s0", "title": "Default Stream", "disabled": False}]}
 
     class H(BaseHTTPRequestHandler):
@@ -54,6 +54,18 @@ def graylog(monkeypatch, tmp_path):
                 g["installed"][parts[2]] = [body["entity"]["parameters"]]
                 g["streams"] += [{"id": e["id"], "title": e["data"]["title"]["@value"], "disabled": True}
                                  for e in pack["entities"] if e["type"]["name"] == "stream"]
+                g["notes"] += [{"id": "n1", "title": e["data"]["title"]["@value"], "config": dict(e["data"]["config"])}
+                               for e in pack["entities"] if e["type"]["name"] == "notification"]
+                return self.answer({})
+            if parts[:2] == ["events", "notifications"]:
+                if self.command == "GET":
+                    return self.answer({"notifications": g["notes"]})
+                if self.command == "PUT":
+                    g["notes"] = [body if n["id"] == parts[2] else n for n in g["notes"]]
+                    return self.answer(body)
+                if not g["mail_ok"]:
+                    return self.answer({"message": "Couldn't connect to host"}, 500)
+                g["mails"].append(next(n for n in g["notes"] if n["id"] == parts[2])["config"]["email_recipients"])
                 return self.answer({})
             if parts == ["streams"]:
                 return self.answer({"total": 1, "streams": g["streams"]})
@@ -120,3 +132,19 @@ def test_alarms_continue_too(graylog):
     graylog["refuse"] = None
     graylog["step"].main()
     assert "alarms" in names(graylog)
+
+
+def test_mail_is_set_up_tested_and_changed(graylog, monkeypatch):
+    graylog["step"].main()
+    monkeypatch.setenv("MAIL_TO", "a@example.com,b@example.com")
+    monkeypatch.setenv("AUNOX_URL", "http://10.1.1.5:8090")
+    graylog["step"].main()
+    assert "mail" in names(graylog) and graylog["mails"] == [["a@example.com", "b@example.com"]]
+    out = Settings(graylog["config"])["outputs"]["graylog"]
+    assert out["mail_to"] == ["a@example.com", "b@example.com"] and out["url"] == "http://10.1.1.5:8090" and out["key"]
+    monkeypatch.setenv("MAIL_TO", "c@example.com")
+    graylog["step"].main()                                       # the pack stays, the recipient changes
+    assert graylog["mails"][-1] == ["c@example.com"] and len(graylog["notes"]) == 1
+    graylog["mail_ok"] = False
+    with pytest.raises(SystemExit, match="could not send"):
+        graylog["step"].main()

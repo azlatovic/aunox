@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0 - 2026-12-29
+- Mail on alerts, sent by Graylog. New content pack "Aurum NOX mail" with five alerts and one mail notification: Settings → Send alarms → Mail to. For the Graylog that aunox installs, `deploy/mail.sh` sets the mail server, installs the pack and sends a test mail.
+- Scans by your own hosts always go to Graylog, whatever level is chosen for it.
+- Alarms carry `aunox_inside` (yes/no: the source is one of your own hosts) and `aunox_link` (its page in aunox).
+
 ## 0.11.4 - 2026-12-29
 - After a scan or a burst of unusual traffic the drawing stayed stretched: networks became small again, but stood where they had been pushed. Now everything is laid out anew by itself, once, when that makes the drawing clearly smaller: ten minutes after it has calmed down, right after you mark unusual traffic as normal, and when the page is opened. Not while you are zoomed in or pointing at something. All views.
 - Ring and Separate: the virtual machines of a hypervisor stand in rows in a box that is only as big as they need, and the other hosts close around it. Before, a wide empty belt around the box pushed them into a ring at the edge.

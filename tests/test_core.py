@@ -687,3 +687,25 @@ def test_leftovers_of_older_scans_are_forgotten_once(env):
     bl.rows[("10.20.2.9", "10.20.1.99", 80)] = row(now - 3500)
     eng.forget_scanned(now)
     assert len(bl.rows) == 4                                  # only once
+
+
+def test_a_scan_from_inside_reaches_graylog_and_carries_a_link(env):
+    from app.outputs import Outputs
+    s, st, eng = env
+    s.data["outputs"]["graylog"].update(enabled=True, host="10.20.1.8", min_level=2, url="http://10.20.1.5:8090")
+    s.data["outputs"]["webhook"].update(enabled=True, url="http://10.20.1.9/", min_level=2)
+    o = Outputs(s, st)
+    got = []
+    o.put = lambda out, m: got.append((out, m))
+    a = lambda src, rule: {"rule": rule, "src": src, "targets": {"10.20.1.7": 1}, "count": 20, "start": 1, "last": 2, "detail": {}}
+    o.alarm(a("10.20.2.9", "horizontal_scan"), 1, "Horizontal scan", lambda ip: ip, 1000)
+    o.alarm(a("203.0.113.9", "horizontal_scan"), 1, "Horizontal scan", lambda ip: ip, 1000)
+    assert [(out, m["source_ip"], m["inside"], m["link"]) for out, m in got] == [("graylog", "10.20.2.9", True, "http://10.20.1.5:8090/host/10.20.2.9")]
+    sent = []
+    o._gelf = lambda cfg, g: sent.append(g)
+    o._graylog({}, got[0][1])
+    assert sent[0]["_aunox_inside"] == "yes" and sent[0]["_aunox_link"].endswith("/host/10.20.2.9") and sent[0]["_aunox_level"] == 1
+    from app import packs                                     # every field the mail alerts use is one that is sent
+    import re
+    used = set(re.findall(r"source\.(\w+)", str(packs.mail_pack(["a@example.com"]))))
+    assert {"_" + u for u in used} - set(sent[0]) <= {"_aunox_site"}

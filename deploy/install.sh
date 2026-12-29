@@ -158,6 +158,7 @@ else
   if [ "$GRAYLOG" = 1 ]; then
     echo "Graylog:  http://$IP:9000   user admin, password: $(cat graylog-password.txt 2>/dev/null || echo "as you know it")"
     [ ! -s graylog-password.txt ] || echo "          Note it, then delete $DIR/graylog-password.txt"
+    grep -qs '^MAIL_ENABLED=' .env || echo "Mail on alerts:  sudo bash $DIR/deploy/mail.sh"
     echo "Send to $IP:  syslog 514 (UDP or TCP), NetFlow v5 or v9 2055/udp, Winlogbeat 5044/tcp"
   fi
 fi
