@@ -520,6 +520,7 @@ function shrinkGroups(G, full) {
     if (g.hw ? g.hw * g.hh <= g.need.hw * g.need.hh * 1.3 : g.R <= g.Rneed * 1.3) { delete S.bigSince[g.id]; return; }
     S.bigSince[g.id] = S.bigSince[g.id] || now;
     if (held() || now - S.bigSince[g.id] < SHRINK_AFTER_MS) return;
+    S.tidyDue = true;
     if (g.hw) {      // a box: its hosts stand from the top left, so only the empty edge goes
       g.x -= g.hw - g.need.hw; g.y -= g.hh - g.need.hh; pos[g.id] = { x: g.x, y: g.y };
       g.hw = g.need.hw; g.hh = g.need.hh; g.R = g.Rneed; S.gB[g.id] = [g.hw, g.hh]; S.gR[g.id] = g.R; S.gLaid[g.id] = g.R; delete S.bigSince[g.id]; return;
@@ -574,8 +575,8 @@ function planStates(g, ms) {
   if (by.n.length > FEW) by.n.forEach((n) => { n.dense = true; });
   // the order on the ring is the order of arrival, so that a newcomer does not move the others
   away.forEach(([k]) => { by[k].forEach((n) => { n.out = true; if (!S.since[n.ip + k]) S.since[n.ip + k] = ++S.arrived; }); by[k].sort((x, y) => S.since[x.ip + k] - S.since[y.ip + k]); });
-  const dense = by.n.length > FEW, Rc = !by.n.length ? 0 : areas ? fitAreas(g, by.n) : dense ? Math.max(30, roomFor(by.n, 5) * 1.08 + 6) : Math.max(34, roomFor(by.n, 22));
-  const p = { by, dense, areas, Rc, core: { x: 0, y: 0 }, at: {}, zones: [], R: Rc };
+  let boxes = null; const dense = by.n.length > FEW, Rc = !by.n.length ? 0 : dense && areas ? (boxes = hvBoxes(g, by.n)).R : areas ? fitAreas(g, by.n) : dense ? Math.max(30, roomFor(by.n, 5) * 1.08 + 6) : Math.max(34, roomFor(by.n, 22));
+  const p = { by, dense, areas, boxes, Rc, core: { x: 0, y: 0 }, at: {}, zones: [], R: Rc };
   if (away.length) (S.by === 'ring' ? planRing : planCircles)(p, away);
   p.R = Math.max(40, p.R + (away.length ? 0 : 4));
   return p;
@@ -762,19 +763,41 @@ function planCircles(p, away) {
   });
   p.R = m.r + 14;
 }
+// Many normal hosts and hypervisors: each hypervisor is a box with its virtual machines in rows, the boxes stand side by
+// side in the middle, and the other hosts close around them.
+function hvBoxes(g, list) {
+  const hv = {}; list.forEach((n) => { const k = hvKey(n); if (k) (hv[k] = hv[k] || []).push(n); });
+  const B = Object.keys(hv).filter((k) => hv[k].length > 1).sort().map((k) => {
+    const c = cellsOf(g.id + '|b' + k, hv[k]), cell = Math.max(24, 2 * Math.max(...hv[k].map(rad)) + 8), cols = Math.max(3, Math.ceil(Math.sqrt(c.n * 1.6)));
+    return { k, at: c.at, cell, cols, w: cols * cell + 12, h: Math.ceil(c.n / cols) * cell + 24 };
+  });
+  const p = packBoxes(B, [], 1), b = boundsOf(p.at), mx = (b.x0 + b.x1) / 2, my = (b.y0 + b.y1) / 2, spots = {};
+  B.forEach((x, i) => {
+    x.x = p.at[i].x0 - mx; x.y = p.at[i].y0 - my;
+    hv[x.k].forEach((n) => { const c = x.at[n.ip]; spots[n.ip] = { x: x.x + 6 + (c % x.cols + 0.5) * x.cell, y: x.y + 18 + (Math.floor(c / x.cols) + 0.5) * x.cell }; });
+    const head = list.find((n) => n.hv != null && n.name === x.k); if (head) spots[head.ip] = { x: x.x + 14, y: x.y };
+  });
+  const rest = list.filter((n) => !spots[n.ip]), far = Math.max(...B.map((x) => Math.hypot(Math.max(-x.x, x.x + x.w), Math.max(-x.y, x.y + x.h))));
+  // boxes with a little air around them, and the round hosts; a ring round them when the boxes alone are as wide
+  const area = Math.pow(roomFor(rest.map((n) => Object.assign({}, n, { runs_on: '' })), 5), 2) * 1.2 + B.reduce((t, x) => t + (x.w + 16) * (x.h + 16), 0) / Math.PI * 1.12;
+  return { list: B, spots, R: Math.max(40, far + 8, Math.sqrt(area) + 6) };
+}
 function layoutStates(g, ms, E, full) {
   if (g.plan.box) { ms.forEach((n) => { const s = g.plan.at[n.ip]; n.x = g.x - g.hw + s.x; n.y = g.y - g.hh + s.y; }); return; }
   const p = g.plan, list = p.by.n, core = Object.assign({}, g, { x: g.x + p.core.x, y: g.y + p.core.y, R: p.Rc, Rm: p.Rc + (p.dense ? 10 : 0) });
-  if (p.dense && !p.areas) {      // close together, each on the place it has had, also after a time on the ring
+  if (p.dense) {      // close together, each on the place it has had, also after a time on the ring
     // neighbours are looked up in squares of 32: no host here is wider than one, so nine squares are enough
     const cells = new Map(), lim = (n) => Math.max(4, p.Rc - rad(n) - 2), sq = (v) => Math.floor(v / 32), done = new Set();
     const free = (n, x, y, gap) => {
       let best = 1e9;
       for (let i = sq(x) - 1; i <= sq(x) + 1; i++) for (let j = sq(y) - 1; j <= sq(y) + 1; j++) for (const o of cells.get(i + ',' + j) || []) best = Math.min(best, Math.hypot(o.x - x, o.y - y) - rad(o) - rad(n));
+      if (p.boxes) for (const b of p.boxes.list) { const dx = Math.max(b.x - (x - core.x), x - core.x - b.x - b.w, 0), dy = Math.max(b.y - 8 - (y - core.y), y - core.y - b.y - b.h, 0); best = Math.min(best, dx || dy ? Math.hypot(dx, dy) - rad(n) : -rad(n) * 2); }
       return best - gap;
     };
     const put = (n, x, y) => { n.x = x; n.y = y; done.add(n); const k = sq(x) + ',' + sq(y); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(n); };
+    if (p.boxes) list.forEach((n) => { const c = p.boxes.spots[n.ip]; if (c) { n.x = core.x + c.x; n.y = core.y + c.y; done.add(n); } });
     list.forEach((n) => {
+      if (done.has(n)) return;
       const c = S.core[n.ip]; if (full || !c || c.g !== g.id) return;
       const x = core.x + c.dx, y = core.y + c.dy;
       if (Math.hypot(c.dx, c.dy) <= lim(n) + 14 && free(n, x, y, 1.5) >= 0) put(n, x, y);
@@ -1254,7 +1277,7 @@ function openUnusualMenu() {
     ev.stopPropagation();      // the text under the mouse is replaced: that is not a click beside the menu
     if (!sure) { sure = true; it.innerHTML = `<b>${esc(t('menu.everything_sure'))}</b><small>${esc(t('menu.everything_hint'))}</small>`; return; }
     m.onclick = null; it.textContent = '…';
-    try { await NOX.post('/api/normal', { until, hosts: finds }); } catch (e) { alertLine(e.message); }
+    try { await NOX.post('/api/normal', { until, hosts: finds }); S.tidyDue = true; } catch (e) { alertLine(e.message); }
     closeMenu(); load();
   };
 }
@@ -1277,7 +1300,7 @@ function openGroupMenu(gid, x, y) {
     if (it.dataset.act === 'zoom') { closeMenu(); pickGroup(gid); return; }
     if (it.dataset.act === 'allNormal') {
       m.onclick = null; it.textContent = '…';
-      try { for (const n of odd) await NOX.post('/api/hosts/' + encodeURIComponent(n.ip), { normal: true, dismiss_findings: true }); } catch (e) { alertLine(e.message); }
+      try { for (const n of odd) await NOX.post('/api/hosts/' + encodeURIComponent(n.ip), { normal: true, dismiss_findings: true }); S.tidyDue = true; } catch (e) { alertLine(e.message); }
       closeMenu(); load(); return;
     }
     try { await NOX.post('/api/settings/primary', { group: it.dataset.act === 'primary' ? gid : '' }); } catch (e) { alertLine(e.message); }
@@ -1330,15 +1353,17 @@ function hvAreas(only) {
   S.areaOf = {};
   let out = '';
   Object.values(cl).forEach((c) => {
+    const G = S.groups[c.g] || {}, own = G.plan && G.plan.boxes && G.plan.boxes.list.find((b) => b.k === c.name);
     // where hosts stand close together a box has room of its own only if it holds at least two
     if (c.ms.length < 2 && (S.groups[c.g] || {}).plan) return;
     const pad = 14;
-    const x0 = Math.min(...c.ms.map((n) => n.x - rad(n))) - pad, x1 = Math.max(...c.ms.map((n) => n.x + rad(n))) + pad;
-    const y0 = Math.min(...c.ms.map((n) => n.y - rad(n))) - pad - 6, y1 = Math.max(...c.ms.map((n) => n.y + rad(n) + 16)) + pad;
+    const o = own && { x: G.x + G.plan.core.x + own.x, y: G.y + G.plan.core.y + own.y };
+    const x0 = o ? o.x : Math.min(...c.ms.map((n) => n.x - rad(n))) - pad, x1 = o ? o.x + own.w : Math.max(...c.ms.map((n) => n.x + rad(n))) + pad;
+    const y0 = o ? o.y : Math.min(...c.ms.map((n) => n.y - rad(n))) - pad - 6, y1 = o ? o.y + own.h : Math.max(...c.ms.map((n) => n.y + rad(n) + 16)) + pad;
     const h = info[c.name] || {};
     const host = S.data.nodes.find((n) => n.hv != null && n.name === c.name && n.g === c.g && !n.out);
     if (host) { host.x = x0 + 16; host.y = y0; S.areaOf[host.ip] = true; }
-    const label = [c.name, h.platform, NOX.t('graph.vms_n', { n: h.vms || c.ms.length })].filter(Boolean).join(' · ');
+    const all = [c.name, h.platform, NOX.t('graph.vms_n', { n: h.vms || c.ms.length })].filter(Boolean), label = o && all.join(' · ').length * 5.6 > own.w - 20 ? c.name : all.join(' · ');
     out += `<rect x="${x0.toFixed(1)}" y="${y0.toFixed(1)}" width="${(x1 - x0).toFixed(1)}" height="${(y1 - y0).toFixed(1)}" rx="16" fill="#223252" fill-opacity="0.9" stroke="#8aa2c8" stroke-width="1.3"/>` +
       `<text x="${(x0 + (host ? 30 : 14)).toFixed(1)}" y="${(y0 + 4).toFixed(1)}" font-size="11" fill="#d8e1ec" stroke="#0b111a" stroke-width="3" paint-order="stroke">${esc(label)}</text>`;
   });
@@ -1480,10 +1505,20 @@ function renderFilters() {
 // ---- data -----------------------------------------------------------------
 let loading = false, again = false;
 function held() { return !!(S.hover || S.hoverRouter || S.menu || S.drag); }
+// After a scan or a burst of unusual traffic the networks are small again, but still stand where it pushed them. Then
+// everything is laid out anew, once, if that makes the drawing clearly smaller; not while you look closely or point.
+function tidyUp() {
+  if (!S.tidyDue || S.view || held() || !S.vb) return;
+  S.tidyDue = false;
+  const size = () => Math.max(S.vb.w, S.vb.h * aspect()), before = size(), old = {};
+  ['gpos', 'gposR', 'rel', 'core', 'gR', 'gLaid', 'fit', 'gB', 'slots', 'cols', 'blocks', 'bigSince'].forEach((k) => { old[k] = structuredClone(S[k]); });
+  fresh(); prepare(true);
+  if (size() > before * 0.9) { Object.assign(S, old); prepare(false); }
+}
 function apply(full) {
   if (!S.next) return;
   S.data = S.next; S.next = null;
-  prepare(!!full);
+  prepare(!!full); tidyUp();
   renderFilters(); render();
   $('clock').textContent = NOX.t('graph.updated', { t: NOX.clock(S.data.now) });
   if (S.data.site) $('title').textContent = 'Aurum NOX · ' + S.data.site;
@@ -1746,7 +1781,7 @@ function bind() {
     const by = localStorage.getItem('aunox.bystate'); if (['off', 'ring', 'separate', 'panels'].includes(by)) S.by = by;
     const f = JSON.parse(localStorage.getItem('aunox.filters') || '{}'); S.hideCats = new Set(f.cats || []); S.hideWebInet = !!f.webInet;
   } catch (e) { /* optional */ }
-  loadPos(); bind(); bindZoom();
+  loadPos(); bind(); bindZoom(); S.tidyDue = true;
   await load(Object.keys(S.routed ? S.gposR : S.gpos).length === 0);
   connect();
   setInterval(() => { if (!document.hidden) schedule(0); }, 30000);   // safety refresh if the live stream is cut

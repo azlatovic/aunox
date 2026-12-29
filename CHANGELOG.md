@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.4 - 2026-12-29
+- After a scan or a burst of unusual traffic the drawing stayed stretched: networks became small again, but stood where they had been pushed. Now everything is laid out anew by itself, once, when that makes the drawing clearly smaller: ten minutes after it has calmed down, right after you mark unusual traffic as normal, and when the page is opened. Not while you are zoomed in or pointing at something. All views.
+- Ring and Separate: the virtual machines of a hypervisor stand in rows in a box that is only as big as they need, and the other hosts close around it. Before, a wide empty belt around the box pushed them into a ring at the edge.
+
 ## 0.11.3 - 2026-12-28
 - A scan with nmap no longer draws addresses where nobody is. Refused connections, lone ACK packets (nmap sends them to find hosts), pings without an answer and one-way UDP used to count as answered. Now they make neither a host nor new behaviour; the alarm still counts every address, and traffic between hosts that are known to talk is counted as before.
 - A SYN always comes from the client, also between two high ports: a scan of high ports no longer looks as if the scanned hosts had started it.
