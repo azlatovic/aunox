@@ -202,12 +202,13 @@ def test_the_collector_takes_the_right_lines():
 
     import yaml
     text = (Path(__file__).parent.parent / "graylog/sidecar/aunox-iis.yml").read_text()
-    want = yaml.safe_load(re.sub(r"\$\{[^}]*\}", "X", text))["filebeat.inputs"][0]["include_lines"]
-    taken = lambda *a, **k: any(re.search(w, line(T, *a, **k)["message"]) for w in want)      # noqa: E731
+    f = yaml.safe_load(re.sub(r"\$\{[^}]*\}", "X", text))["filebeat.inputs"][0]
+    hit = lambda what, text: any(re.search(w, text) for w in f[what])      # noqa: E731
+    taken = lambda *a, **k: hit("include_lines", line(T, *a, **k)["message"]) and not hit("exclude_lines", line(T, *a, **k)["message"])      # noqa: E731
     for a in (("POST", "/Prijava/LogIn", 200), ("POST", "/api/v1/auth/login", 401), ("GET", "/wp-admin/x.php", 404), ("POST", "/xmlrpc.php", 404)):
         assert taken(*a), a
     assert taken("GET", "/", 401, sub=1, win=1326)
-    for a in (("GET", "/Prijava/LogIn", 200), ("POST", "/cart", 200), ("GET", "/", 200), ("GET", "/", 401)):
+    for a in (("GET", "/Prijava/LogIn", 200), ("POST", "/cart", 200), ("GET", "/", 200), ("GET", "/", 401), ("GET", "/img/A.PNG", 404), ("GET", "/x.pdf", 404)):
         assert not taken(*a), a
 
 

@@ -280,7 +280,7 @@ def logs_pack(host: str, port: int, key: str, alarm_port: int, to: list[str]) ->
 # name of the configuration -> the collector of Graylog Sidecar it is for; Graylog knows these by name and system
 APPS = {"aunox-mssql": ("winlogbeat", "windows"), "aunox-iis": ("filebeat", "windows"),
         "aunox-postgresql-windows": ("filebeat", "windows"), "aunox-postgresql-linux": ("filebeat", "linux")}
-APPS_REV = 3        # raise it when a file in graylog/sidecar changes
+APPS_REV = 4        # raise it when a file in graylog/sidecar changes
 
 
 def apps_pack() -> dict:

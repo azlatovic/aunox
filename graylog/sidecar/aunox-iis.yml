@@ -30,3 +30,6 @@ filebeat.inputs:
       # a login page with another name: add a word of it here
       - '(?i) POST \S*(log-?in|log-?on|sign-?in|auth|session|account|prijava)\S* '
       - ' 404 \d+ \d+ \d+'
+    # missing pictures, scripts and the like say nothing about an attack
+    exclude_lines:
+      - '(?i) (GET|HEAD) \S+\.(png|jpe?g|gif|svg|ico|webp|avif|css|js|mjs|map|woff2?|ttf|eot|mp4|webm|pdf) '

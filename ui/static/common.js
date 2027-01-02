@@ -111,15 +111,26 @@ NOX.addr = (ip) => (ip === 'm365' || ip.startsWith('m365:') ? 'Microsoft 365' : 
 // server for all tabs together, so tabs left open in the background would keep every other page from loading.
 NOX.live = (onMessage, onShow, onState = () => {}) => {
   let es = null;
+  // after an update a page that stayed open would go on with the old scripts: it loads itself anew
+  const mine = (document.querySelector('script[src*="common.js?v="]') || { src: '' }).src.split('?v=')[1] || '';
+  let timer = 0;
+  const check = async () => {
+    clearTimeout(timer); timer = 0;
+    try {
+      const p = await (await fetch('/api/ping', { cache: 'no-store' })).json();
+      if (mine && p.version !== mine) { location.reload(); return; }
+      if (es && es.readyState === 2) { stop(); start(); }
+    } catch (e) { timer = setTimeout(check, 5000); }            // away while it starts
+  };
   const stop = () => { if (es) { es.close(); es = null; } };
   const start = () => {
     if (es || document.hidden) return;
     es = new EventSource('/api/stream');
     es.onopen = () => onState(true);
-    es.onerror = () => onState(false);
+    es.onerror = () => { onState(false); if (!timer) timer = setTimeout(check, 3000); };
     es.onmessage = (m) => { let msg; try { msg = JSON.parse(m.data); } catch (e) { return; } onMessage(msg); };
   };
-  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else { start(); onShow(); } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); else { start(); onShow(); check(); } });
   window.addEventListener('pagehide', stop);
   window.addEventListener('pageshow', start);
   start();

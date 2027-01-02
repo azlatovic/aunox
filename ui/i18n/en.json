@@ -512,7 +512,7 @@
   "set.web_seen": "Seen in the log, not in the list. Add those that take a password:",
   "set.unused": "not used",
   "set.off": "switched off",
-  "set.last_login": "last failed login {a}",
+  "set.last_login": "last heard {a}",
   "set.last_problem": "last message {a}",
   "set.mail": "Mail",
   "set.mail_text": "Graylog sends it, with its own mail server. The addresses are part of pack 2: after a change download it again and install it in place of the old one.",

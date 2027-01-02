@@ -1078,10 +1078,6 @@ function render() {
       const x = n.x + r * 0.72, y = n.y + r * 0.72;
       out += `<g transform="translate(${(x - 5).toFixed(1)} ${(y - 6).toFixed(1)})"><rect width="11" height="13" rx="2" fill="#fff" stroke="#0b111a" stroke-width="1.5"/><path d="M2.5 4h6M2.5 6.5h6M2.5 9h4" stroke="#223252" stroke-width="1.3"/></g>`;
     }
-    if (n.probs && n.prob.severity > 1) {      // a problem in Zabbix, from Warning up: a triangle, bottom left
-      const x = n.x - r * 0.72, y = n.y + r * 0.72;
-      out += `<path transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" d="M0 -7.5L7.5 5.5H-7.5Z" fill="${PROB}" stroke="#0b111a" stroke-width="1.5" stroke-linejoin="round"/><path transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" d="M0 -3v4M0 3v1" stroke="#1d1230" stroke-width="1.6"/>`;
-    }
     if (n.svc) out += `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${(r + 4).toFixed(1)}" fill="none" stroke="${n.quiet ? '#8b9ab0' : SVC}" stroke-width="2"/>`;   // named in Settings
     if (ROLE_RING[n.role]) out += `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${(r + 4).toFixed(1)}" fill="none" stroke="${ROLE_RING[n.role][0]}" stroke-width="2" stroke-dasharray="${ROLE_RING[n.role][1]}"/>`;
     out += n.agg ? `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r.toFixed(1)}" fill="#1c2c47" stroke="#5a7ab0" stroke-width="1.5" stroke-dasharray="3 3"/>` :
@@ -1089,6 +1085,10 @@ function render() {
         `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r.toFixed(1)}" fill="url(#${gid})" stroke="${c.ring}" stroke-width="${c.w}"/>`);
     if (n.many) out += `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${(r + 3).toFixed(1)}" fill="none" stroke="${c.ring}" stroke-opacity="0.6" stroke-width="1.2"/>`;
     out += levelMark(n, r);
+    if (n.probs && n.prob.severity > 1) {      // a problem in Zabbix, from Warning up: a triangle over the circle, bottom left, never smaller than 13 px on the screen
+      const k = Math.max(1, 6.5 / 7.5 / scale), x = n.x - r * 0.72, y = n.y + r * 0.62;
+      out += `<g class="prob" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) scale(${k.toFixed(2)})"><path d="M0 -7.5L7.5 5.5H-7.5Z" fill="${PROB}" stroke="#0b111a" stroke-width="1.5" stroke-linejoin="round"/><path d="M0 -3v4M0 3v1" stroke="#1d1230" stroke-width="1.6"/></g>`;
+    }
     const named = (n.dense ? roomy.has(n.ip) || (!close && n.own && ownPer[n.g] <= 12) : !small) || n.agg || n.svc || n.ip === focus || neigh.has(n.ip) || n.ip === S.sel || (found && found.has(n.ip)) || ((n.att_out || n.att_in) && !(n.dense && inPanels())) || (!n.dense && r * scale > 9);
     if (!named || (S.areaOf[n.ip] && S.groups[n.g] && S.groups[n.g].hw)) { out += `</g>${plain ? '</g>' : '</a>'}`; return; }
     const side = n.col != null;      // in the cloud of Panels the name stands beside the circle

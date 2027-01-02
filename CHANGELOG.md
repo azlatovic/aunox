@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.1 - 2027-01-02
+- The triangle of a Zabbix problem stands over the circle and is never smaller than 13 px on the screen. It was half hidden behind the circle and hard to find in a large network.
+- A page that stays open loads itself anew after an update, instead of going on with the old scripts.
+- `aunox-iis`: missing pictures, scripts and PDF files are no longer sent, aunox did not count them anyway.
+- Settings, Applications: "last heard" instead of "last failed login", which was also shown for other lines.
+- After this update: nothing to change in Graylog. To send less from IIS, replace the text of `aunox-iis`.
+
 ## 0.20.0 - 2027-01-02
 - Logins through web pages on IIS. Which pages take logins is a list in Settings → Optional → Applications; aunox proposes what it sees in the log. Where a page answers 401 to a wrong password, these are failed logins like any other, and a login that works after eight wrong ones is Serious. Where it always answers 200, ten attempts from one address in five minutes raise an alarm.
 - Search for pages that do not exist: twenty different ones from one address in five minutes are Reconnaissance. Missing pictures, scripts and the like do not count, nor do search engines.
