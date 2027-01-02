@@ -14,6 +14,7 @@ from .findings import finding_from_message
 from .gelf import CHUNK_MAGIC, ChunkBuffer, decode_payload
 from .m365 import is_m365, sign_in
 from .parse import event_from_message, flow_from_netflow
+from .zabbix import problem_from_message
 
 log = logging.getLogger("aunox.ingest")
 
@@ -71,6 +72,10 @@ def handle_event(eng, msg: dict, now: int) -> None:
     if found:
         eng.findings.add(found, now)
         return
+    problem = problem_from_message(msg)
+    if problem:
+        eng.findings.add_problem(problem, now)
+        return
     if is_m365(msg):
         x = sign_in(msg, now)
         if x:
@@ -91,6 +96,7 @@ DETECTOR_TRANSFORM = """
     source: |
       if exists(._anomaly_detector) || exists(.anomaly_detector) { abort }
       if ._log_source == "m365" || .log_source == "m365" { abort }     # has rules of its own, in aunox and Graylog
+      if exists(._zabbix_eventid) || exists(.zabbix_eventid) { abort }   # a problem from Zabbix, not a log
       from = ._aunox_from
       if from == null { from = .aunox_from }
       if from == null { from = ._gl2_remote_ip }

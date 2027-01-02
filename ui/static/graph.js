@@ -8,6 +8,7 @@ const S = {
   hideCats: new Set(), hideWebInet: false, onlyNew: false, routed: false, q: '', outlined: new Set(), siteBox: {}, openNets: new Set(), hubs: {}, gposR: {},
   by: 'ring', core: {}, since: {}, arrived: 0, fit: {}, gB: {}, slots: {}, cols: {}
 };
+const PROB = '#c4a1ff';     // a problem reported by Zabbix
 const NEWB = '#ffffff';     // new behaviour
 const SVC = '#7fe3ff';      // named service
 // orange and red mean attacks only: 1 reconnaissance, 2 attempt, 3 confirmed, 4 serious
@@ -667,7 +668,7 @@ function shape(d) {
   if (!inPanels()) return d;
   const inet = new Set(d.groups.filter((g) => g.internet).map((g) => g.id)), by = {}, to = {}, v4 = /^\d+(\.\d+){3}$/;
   d.nodes.forEach((n) => {
-    if (!inet.has(n.g) || n.m365 || n.agg || n.att_in || n.att_out || n.unusual || n.finds || n.new || n.svc || n.role || n.own || n.signs || n.ip === S.sel) return;
+    if (!inet.has(n.g) || n.m365 || n.agg || n.att_in || n.att_out || n.unusual || n.finds || n.probs || n.new || n.svc || n.role || n.own || n.signs || n.ip === S.sel) return;
     const l = label(n), k = v4.test(l) ? l.split('.').slice(0, 2).join('.') + '.x.x' : l;
     (by[k] = by[k] || []).push(n);
   });
@@ -1008,7 +1009,7 @@ function render() {
   const found = matches();
   const vis = new Set(); E.forEach((e) => { vis.add(e.a); vis.add(e.b); });
   // without a line, but still worth seeing: attackers whose targets do not exist, unusual logs, new hosts
-  d.nodes.forEach((n) => { if ((n.att_out || (!S.onlyAtt && (n.new || n.finds))) && picked(n)) vis.add(n.ip); });
+  d.nodes.forEach((n) => { if ((n.att_out || (!S.onlyAtt && (n.new || n.finds || n.probs))) && picked(n)) vis.add(n.ip); });
   if (!S.onlyAtt && !S.onlyNew && !S.hideCats.has(NOX.SIGNINS)) d.nodes.forEach((n) => { if (n.quiet && picked(n)) vis.add(n.ip); });
   if (S.sel && S.nodes[S.sel]) vis.add(S.sel);
   if (found) [...found.keys()].forEach((ip) => { if (picked(S.nodes[ip])) vis.add(ip); else found.delete(ip); });
@@ -1076,6 +1077,10 @@ function render() {
     if (n.finds) {      // a sheet of log lines, bottom right
       const x = n.x + r * 0.72, y = n.y + r * 0.72;
       out += `<g transform="translate(${(x - 5).toFixed(1)} ${(y - 6).toFixed(1)})"><rect width="11" height="13" rx="2" fill="#fff" stroke="#0b111a" stroke-width="1.5"/><path d="M2.5 4h6M2.5 6.5h6M2.5 9h4" stroke="#223252" stroke-width="1.3"/></g>`;
+    }
+    if (n.probs && n.prob.severity > 1) {      // a problem in Zabbix, from Warning up: a triangle, bottom left
+      const x = n.x - r * 0.72, y = n.y + r * 0.72;
+      out += `<path transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" d="M0 -7.5L7.5 5.5H-7.5Z" fill="${PROB}" stroke="#0b111a" stroke-width="1.5" stroke-linejoin="round"/><path transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" d="M0 -3v4M0 3v1" stroke="#1d1230" stroke-width="1.6"/>`;
     }
     if (n.svc) out += `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${(r + 4).toFixed(1)}" fill="none" stroke="${n.quiet ? '#8b9ab0' : SVC}" stroke-width="2"/>`;   // named in Settings
     if (ROLE_RING[n.role]) out += `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${(r + 4).toFixed(1)}" fill="none" stroke="${ROLE_RING[n.role][0]}" stroke-width="2" stroke-dasharray="${ROLE_RING[n.role][1]}"/>`;
@@ -1441,6 +1446,7 @@ function renderTip() {
     (n.m365 ? '' : `<div>${esc(NOX.t('graph.connections'))}: <b>${NOX.num(n.conns - (n.signs || 0))}</b></div>` +
     `<div>${esc(NOX.t('graph.traffic'))}: <b>${NOX.bytes(bytes)}</b> · ${esc(NOX.t('graph.peers'))}: <b>${links}</b></div>`) +
     (ports ? `<div>${esc(NOX.t('graph.ports'))}: <span class="mono">${esc(ports)}</span></div>` : '') +
+    (n.probs ? `<div style="color:${PROB}">${esc(NOX.t(n.probs === 1 ? 'zbx.one' : 'zbx.many', { n: n.probs }))}: ${esc(NOX.t('zbx.sev' + n.prob.severity))}<br><span style="color:#fff;overflow-wrap:anywhere">${esc(n.prob.text.slice(0, 140))}</span></div>` : '') +
     (n.finds ? `<div style="color:#fff">${esc(NOX.t(n.finds === 1 ? 'find.one' : 'find.many', { n: n.finds }))}: ${esc(NOX.t('find.' + n.find.type))}<br><span class="mono" style="font-size:11px;overflow-wrap:anywhere">${esc((n.find.sample || n.find.text).slice(0, 140))}</span></div>` : '') +
     (n.unusual ? `<div style="color:${NEWB}">${esc(NOX.t('graph.unusual_ports'))}: <span class="mono">${esc(unusualPorts(n.ip).map((p) => NOX.port(p, protosOf(n.ip, p))).join(', '))}</span></div>` : '') +
     adminOf(n.ip) +
@@ -1507,6 +1513,10 @@ function renderSide() {
     `<span>${esc(NOX.t('find.' + f.type))}${f.ip || f.source === 'ALL_SOURCES' ? '' : ' · ' + esc(NOX.t('find.unlinked'))}</span></button>`;
   $('findCard').hidden = !fs.length;
   $('finds').innerHTML = fs.slice(0, 4).map(frow).join('') + (fs.length > 4 ? `<details${S.findsOpen ? ' open' : ''}><summary>${esc(NOX.t('find.more', { n: fs.length - 4 }))}</summary>${fs.slice(4).map(frow).join('')}</details>` : '');
+  const zs = d.zabbix || [], zrow = (f) => `<button class="frow"${f.ip ? ` data-pick="${esc(f.ip)}"` : ''} title="${esc(f.text)}"><span><b>${esc(f.name)}</b><small>${esc(NOX.ago(d.now - f.first))}</small></span>` +
+    `<span><span style="color:${PROB}">${esc(NOX.t('zbx.sev' + (f.severity || 0)))}</span> · ${esc(f.text.slice(0, 90))}${f.ip ? '' : ' · ' + esc(NOX.t('find.unlinked'))}</span></button>`;
+  $('zbxCard').hidden = !zs.length;
+  $('zbx').innerHTML = zs.slice(0, 4).map(zrow).join('') + (zs.length > 4 ? `<details${S.zbxOpen ? ' open' : ''}><summary>${esc(NOX.t('find.more', { n: zs.length - 4 }))}</summary>${zs.slice(4).map(zrow).join('')}</details>` : '');
   $('attackers').innerHTML = att.length ? att.map((n) => {
     const t = n.att_t || 0;
     return item(n, NOX.t('level.' + (n.lvl_out || 2)) + ' · ' + NOX.t(t === 1 ? 'graph.att_one' : 'graph.att_many', { n: NOX.num(n.att_out), t }), n.lvl_out);
@@ -1797,6 +1807,7 @@ function bind() {
     openMenu(a.dataset.ip, ev.clientX, ev.clientY);
   });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeMenu(); });
+  $('zbx').addEventListener('toggle', (ev) => { S.zbxOpen = ev.target.open; }, true);
   $('finds').addEventListener('toggle', (ev) => { S.findsOpen = ev.target.open; }, true);
   $('victims').addEventListener('toggle', (ev) => { const g = ev.target.dataset.vnet; if (g) S.openNets[ev.target.open ? 'add' : 'delete'](g); }, true);
   const find = $('find'); find.placeholder = NOX.t('graph.find_ph'); find.title = NOX.t('graph.find_hint');

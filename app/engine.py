@@ -10,10 +10,11 @@ from collections import defaultdict, deque
 
 from .baseline import INTERNET as BASE_INET, Baseline
 from . import mitre
-from .findings import Findings
+from .findings import PROBLEM, Findings
 from .config import Settings
 from .parse import useful_name, Event, Flow
 from .m365 import M365, PORT as SIGN_INS, is_node
+from .regular import Regular
 from .related import Related
 from .store import INTERNET_OTHER, Store
 
@@ -124,6 +125,8 @@ class Engine:
         self.engine_name = "python"
         self.services = None        # set by main: addresses of the services named in Settings
         self.findings = Findings(store, settings, self)
+        self.regular = Regular(store, settings, self, now)
+        self._last_regular = now
         self.m365 = M365(self)
         self.outputs = None         # set by main: alarms sent to Graylog or a webhook
         self.rdns = None            # set by main: background reverse DNS
@@ -339,6 +342,7 @@ class Engine:
         try:
             self.new_behaviour(self.live_ts, self.baseline.learn(self.live_ts, self.live, self.live_probe))
             self.baseline.flush(now)
+            self.regular.minute(self.live_ts, self.live, self.live_probe)
         except Exception:   # learning must never stop the archives
             import logging
             logging.getLogger("aunox").exception("baseline")
@@ -370,6 +374,9 @@ class Engine:
             self.publish("tick", {"now": now, "alarms": len(self.alarms)})
         if now - self._last_persist >= 15:
             self.persist(now)
+        if now - self._last_regular >= 600:
+            self._last_regular = now
+            self.regular.check(now)
         if now - self._last_prune >= 3600:
             self._last_prune = now
             self.store.prune_status(now, int(self.s["archives"]["status_hours"]))
@@ -378,6 +385,7 @@ class Engine:
             self.recent_alarms = [a for a in self.recent_alarms if a["last"] >= now - 24 * 3600]
             self.baseline.prune(now)
             self.findings.prune(now)
+            self.regular.prune(now)
 
     def new_behaviour(self, ts: int, keys: list[tuple]) -> None:
         """One event per host and minute for traffic never seen before (after the learning period)."""
@@ -1208,6 +1216,13 @@ class Engine:
             ip = f["ip"]
             if ip and (ip in nodes or (internal(ip) and fold(ip) is not None)):
                 n = node(ip)
+                if f["type"] == PROBLEM:
+                    n["probs"] = n.get("probs", 0) + 1
+                    if n["name"] == ip:
+                        n["name"] = f["name"]
+                    if int(f["severity"] or 0) > int(n.get("prob", {}).get("severity", -1)):
+                        n["prob"] = {"severity": int(f["severity"] or 0), "text": f["text"]}
+                    continue
                 n["finds"] = n.get("finds", 0) + 1
                 n.setdefault("find", {k: f[k] for k in ("type", "text", "sample")})
 
@@ -1267,7 +1282,8 @@ class Engine:
         return {"now": now, "window_min": window_s // 60, "site": self.s["site"].get("name", ""), "inet": inet,
                 "groups": sorted(groups.values(), key=lambda g: (g["internet"], g["id"])),
                 "nodes": list(nodes.values()), "edges": out_edges,
-                "alarms": [a for a in alarms if a["active"]], "findings": found[:50], "admin": sorted(admin.values(), key=lambda x: -x["last"])[:50],
+                "alarms": [a for a in alarms if a["active"]], "findings": [f for f in found if f["type"] != PROBLEM][:50],
+                "zabbix": sorted((f for f in found if f["type"] == PROBLEM), key=lambda f: (-int(f["severity"] or 0), -f["first"]))[:100], "admin": sorted(admin.values(), key=lambda x: -x["last"])[:50],
                 "baseline": self.baseline.status(now), "routing": self.routing(groups), "primary": self.primary(groups),
                 "nets_key": json.dumps(self.s["networks"] or [], sort_keys=True), "hypervisors": hyper}
 
@@ -1420,14 +1436,15 @@ class Engine:
             rows.append({"src": k[0], "dst": k[1], "port": k[2], "out": out, "other": other, "name": name, "first": r[0], "last": r[1],
                          "days": r[2], "conns": r[4], "marked": r[5], "new": bl.is_new(k, now), "admin": bl.is_admin(k)})
         rows.sort(key=lambda x: (not x["new"], not (x["new"] and x["admin"]), -x["last"]))
-        return {"now": now, "learning": bl.learning(now), "total": len(rows), "rows": rows[:200]}
+        return {"now": now, "learning": bl.learning(now), "total": len(rows), "rows": rows[:200],
+                "regular": self.regular.for_host(ip), "regular_learning": self.regular.learning(now)}
 
     def health(self, now: int | None = None) -> dict:
         now = now or int(time.time())
         return {"version": _version(), "now": now, "started": self.started, "flow_engine": self.engine_name,
                 "configured": self.s.configured, "feeds": {k: f.view(now) for k, f in self.feeds.items()},
                 "hosts": len(self.hosts), "live_rows": len(self.live), "alarms_active": len(self.alarms),
-                "baseline": self.baseline.status(now),
+                "baseline": self.baseline.status(now), "regular": {"learning": self.regular.learning(now), "known": len(self.regular.rows)},
                 "routers": [{"id": k, **v} for k, v in self.exporters.items()],
                 "rdns": {"cached": len(self.rdns.cache), "queued": len(self.rdns.wanted), "lookups": self.rdns.done} if self.rdns else None,
                 "store": self.store.stats(),

@@ -57,6 +57,9 @@
           <p class="muted" style="font-size:13px;line-height:1.5;margin:8px 0" data-t="learn.text">What aunox knows this host does. Take back what it should not have learned; what you mark yourself is kept for a year.</p>
           <input type="text" id="learnQ" data-t-ph="learn.find" placeholder="Name, address or port" autocomplete="off" style="width:100%;max-width:280px;margin-bottom:8px">
           <div style="overflow:auto;max-height:460px"><table id="learnRows"></table></div>
+          <div id="regCard" hidden><h4 style="margin:16px 0 4px" data-t="reg.title">Regular contacts to the Internet</h4>
+            <p class="muted" style="font-size:13px;line-height:1.5;margin:0 0 8px" data-t="reg.text">The same address at even intervals for hours, with little data. Cloud devices do that, and malware that waits for orders.</p>
+            <div style="overflow:auto;max-height:320px"><table id="regRows"></table></div></div>
           <p class="muted" id="learnMore" style="font-size:12px;margin:8px 0 0"></p>
         </details>
       </section>
@@ -66,8 +69,12 @@
         <h3 id="problemsTitle" data-t="host.problems">Problems</h3>
         <div id="problems"></div>
       </section>
+      <section class="card" id="zbxCard" hidden>
+        <h3 data-t="zbx.title">Problems in Zabbix</h3>
+        <div id="zbx"></div>
+      </section>
       <section class="card" id="findCard" hidden>
-        <h3 data-t="find.title">Unusual in the logs</h3>
+        <h3 data-t="find.title">Unusual: logs and regular contacts</h3>
         <div id="finds"></div>
       </section>
       <section class="card">

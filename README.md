@@ -29,6 +29,9 @@ credentials. An optional second container finds unusual messages in the logs.
 
 **Detection, in seconds**
 - Failed-login bursts, password spraying, one account tried from many addresses.
+- Regular contacts to the Internet: the same address at even intervals for hours, as malware that waits for orders makes
+  them. Shown as unusual, no alarm. Intervals under two minutes cannot be told from an open connection.
+- Problems from Zabbix 7.0 or newer beside the traffic of the host (Settings → Zabbix, optional).
 - Vertical and horizontal port scans, counted by TCP flags when NetFlow carries them.
 - A successful login after failed ones, or a scan and a login attack from one source, is
   raised to "serious" and stays until you dismiss it.

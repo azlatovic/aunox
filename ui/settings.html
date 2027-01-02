@@ -112,6 +112,19 @@
         </div>
       </div>
     </details>
+    <details id="zabbix">
+      <summary data-t="set.zbx">Zabbix: problems on the graph (optional)</summary>
+      <div class="up">
+        <div class="ar in u1"><b>↑</b><span>GELF HTTP</span></div>
+        <div class="nd u5">
+          <h4 data-t="set.zbx_h">Media type for Zabbix</h4><p data-t="set.zbx_text">Zabbix sends its problems to the Graylog with logs, which passes them on. aunox shows them on the host page and as a small triangle on the graph. No mail: Zabbix sends its own. Needs pack 2.</p>
+          <div class="c3" style="grid-template-columns:minmax(0,1fr) minmax(0,2fr)">
+            <div><button class="btn small primary" id="dlZbx" data-t="set.zbx_dl">Download media type</button><p data-t="set.zbx_secret">For Zabbix 7.0 and newer. Holds the key of the input: delete the file afterwards.</p><p class="err" id="zbxMsg" aria-live="polite"></p></div>
+            <div><b data-t="set.zbx_there">In Zabbix</b><ol><li data-t="set.zbx_1">Alerts → Media types → Import: the file</li><li data-t="set.zbx_2">Users → Users: a user that may read the hosts, tab Media → Add: Aurum NOX, Send to: aunox</li><li data-t="set.zbx_3">Alerts → Actions → Trigger actions → Create: under Operations send to that user via Aurum NOX, and the same under Recovery operations</li></ol></div>
+          </div>
+        </div>
+      </div>
+    </details>
     <p id="where" class="muted" aria-live="polite" style="margin:14px 0;font-size:13px;line-height:1.5"></p>
     <div class="row"><button class="btn small primary" id="saveLinks" data-t="set.save">Save</button><span id="g2Msg" style="font-size:13px" aria-live="polite"></span>
       <span class="muted" style="font-size:12px;margin-left:auto"><span data-t="set.logs_only_text">One more Graylog with logs?</span> <a id="dlEvents" download data-t="set.logs_only">Logs only</a></span></div>

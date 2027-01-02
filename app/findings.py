@@ -17,6 +17,9 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS findings (id INTEGER PRIMARY KEY AUTOINCR
   count INTEGER, dismissed INTEGER, ended INTEGER)"""
 COLS = ("id", "key", "source", "hint", "type", "severity", "score", "text", "sample", "learning", "first", "last", "count", "dismissed", "ended")
 TYPES = {"new_template", "new_template_for_source", "param_new_value", "error_spike", "volume_spike", "volume_drop"}
+# kept in the same table, but not from the detector: a problem Zabbix reports, a regular contact to the Internet
+PROBLEM, REGULAR = "zabbix", "regular"
+OTHERS = (PROBLEM, REGULAR)
 MAX_ROWS = 5000
 
 
@@ -114,6 +117,50 @@ class Findings:
             self.engine.touch_host(ip, now, "log", name, "log" if name else "")
         self.engine.publish("finding", {"ip": ip})
 
+    def _put(self, key: str, now: int, count: bool = True, **values) -> tuple[dict, bool]:
+        r = self.open.get(key)
+        new = r is None
+        if new:
+            r = {"id": None, "key": key, "first": now, "count": 0, "dismissed": 0, "ended": 0, "learning": 0, "sample": "", "score": 1.0}
+            self.rows.append(r)
+            self.open[key] = r
+        r.update(values, last=now, count=r["count"] + (1 if count or new else 0))
+        self._save(r)
+        return r, new
+
+    def add_problem(self, p: dict, now: int) -> None:
+        """A problem from Zabbix has begun, or is over."""
+        key = f"{PROBLEM}|{p['id']}"
+        if p["open"]:
+            source = p["host"] or p["ip"] or "zabbix"
+            if p["ip"]:
+                self.hints.setdefault(source.lower(), p["ip"])
+            self._ips.clear()
+            self._put(key, now, count=False, source=source, hint=p["ip"], type=PROBLEM, severity=str(p["severity"]), text=p["text"])
+        else:
+            r = self.open.pop(key, None)
+            if r is None:
+                return
+            r["ended"] = now
+            self._save(r)
+        self.engine.publish("finding", {})
+
+    def add_regular(self, v: dict, now: int) -> None:
+        key = f"{REGULAR}|{v['src']}|{v['dst']}|{v['port']}"
+        where = v["dst"] if v["name"] == v["dst"] else f"{v['name']} ({v['dst']})"
+        text = f"{where}, {v['port']}/{v['proto'].lower()}, every {round(v['every'] / 60)} min, about {max(1, round(v['size'] / 1000))} KB"
+        _, new = self._put(key, v["last"], count=False, source=v["src"], hint="", type=REGULAR, severity="", text=text)
+        if new:
+            self.store.add_event(now, "new_behaviour", v["src"], v["dst"], "Regular contact: " + text)
+            self.engine.publish("finding", {"ip": v["src"]})
+
+    def end_regular(self, k: tuple, now: int) -> None:
+        r = self.open.pop(f"{REGULAR}|{k[0]}|{k[1]}|{k[2]}", None)
+        if r:
+            r["dismissed"] = now
+            self._save(r)
+            self.engine.publish("finding", {"ip": k[0]})
+
     # ---- which host a log source is --------------------------------------
     def ip_of(self, source: str) -> tuple[str, str]:
         """(address, how): manual, address (what the logs come from), name (one host has that name), or nothing."""
@@ -140,24 +187,27 @@ class Findings:
         found = [ip for ip, n in names.items() if n.lower().split(".")[0] == short and self.s.is_internal(ip)]
         return (found[0], "name") if len(found) == 1 else ("", "")
 
+    def _shown(self, r: dict) -> bool:
+        """Switching the detector off hides what came from it, nothing else."""
+        return r["type"] in OTHERS or self.enabled()
+
     def _view(self, r: dict) -> dict:
         ip, how = self.ip_of(r["source"])
+        name = self.engine.name_of(ip) if ip else ""
         return {**{k: r[k] for k in COLS if k not in ("key", "hint")}, "ip": ip, "how": how,
-                "name": self.engine.name_of(ip) if ip else r["source"]}
+                "name": r["source"] if name in ("", ip) else name}          # the name in Zabbix or in the log is better than an address
 
     def marked(self, since: int) -> list[dict]:
-        """Worth a mark on the graph: strong enough, not from the learning days, not dismissed or over."""
-        if not self.enabled():
-            return []
+        """Worth a mark on the graph: strong enough, not from the learning days, not dismissed or over. What does not
+        come from the detector stays until it is over: a problem Zabbix solves, a contact that stops for a day."""
         low = float(self.s["detector"].get("min_score", 0.7))
-        rows = [r for r in self.rows if r["last"] >= since and not (r["dismissed"] or r["ended"] or r["learning"]) and r["score"] >= low]
+        rows = [r for r in self.rows if not (r["dismissed"] or r["ended"] or r["learning"]) and r["score"] >= low and self._shown(r)
+                and (r["last"] >= since or r["type"] in OTHERS)]
         return [self._view(r) for r in sorted(rows, key=lambda r: -r["last"])]
 
     def for_host(self, ip: str, limit: int = 30) -> list[dict]:
         out: list[dict] = []
-        if not self.enabled():
-            return out
-        for r in sorted(self.rows, key=lambda r: (bool(r["dismissed"] or r["ended"]), -r["last"])):
+        for r in sorted((r for r in self.rows if self._shown(r)), key=lambda r: (bool(r["dismissed"] or r["ended"]), -r["last"])):
             if self.ip_of(r["source"])[0] == ip:
                 out.append(self._view(r))
                 if len(out) >= limit:
@@ -167,8 +217,12 @@ class Findings:
     def dismiss(self, now: int, fid: int | None = None, ip: str = "") -> int:
         n = 0
         for r in self.rows:
-            if not r["dismissed"] and (r["id"] == fid or (ip and self.ip_of(r["source"])[0] == ip)):
+            # a problem from Zabbix goes only when it is over, or is dismissed by itself
+            if not r["dismissed"] and (r["id"] == fid or (ip and r["type"] != PROBLEM and self.ip_of(r["source"])[0] == ip)):
                 r["dismissed"] = now
+                if r["type"] == REGULAR:
+                    _, src, dst, port = r["key"].split("|")
+                    self.engine.regular.mark((src, dst, int(port)), True)
                 if self.open.get(r["key"]) is r:
                     del self.open[r["key"]]
                 self._save(r)
@@ -177,7 +231,12 @@ class Findings:
 
     def prune(self, now: int) -> None:
         cut = now - int(self.s["detector"].get("keep_days", 7)) * 86400
-        old = {r["id"] for r in self.rows if r["last"] < cut} | {r["id"] for r in sorted(self.rows, key=lambda r: -r["last"])[MAX_ROWS:]}
+        for r in [r for r in self.open.values() if r["type"] == REGULAR and r["last"] < now - 86400]:      # it has stopped
+            r["ended"] = now
+            del self.open[r["key"]]
+            self._save(r)
+        far = now - 90 * 86400                                                                             # open problems stay
+        old = {r["id"] for r in self.rows if r["last"] < (far if r["type"] == PROBLEM and not r["ended"] and not r["dismissed"] else cut)} | {r["id"] for r in sorted(self.rows, key=lambda r: -r["last"])[MAX_ROWS:]}
         if old:
             self.rows = [r for r in self.rows if r["id"] not in old]
             self.open = {k: r for k, r in self.open.items() if r["id"] not in old}
@@ -188,6 +247,8 @@ class Findings:
         """For Settings: is the detector alive, and which host each log source is taken for."""
         src: dict[str, dict] = {}
         for r in self.rows:
+            if r["type"] == REGULAR or (r["type"] == PROBLEM and self.ip_of(r["source"])[0]):
+                continue                                     # no log sources; a problem without a host can be linked here
             x = src.setdefault(r["source"], {"source": r["source"], "count": 0, "last": 0})
             x["count"] += 1
             x["last"] = max(x["last"], r["last"])

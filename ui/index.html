@@ -64,8 +64,12 @@
         <div id="victims"></div>
       </section>
       <section class="card" id="findCard" hidden>
-        <h2 data-t="find.title">Unusual in the logs</h2>
+        <h2 data-t="find.title">Unusual: logs and regular contacts</h2>
         <div id="finds"></div>
+      </section>
+      <section class="card" id="zbxCard" hidden>
+        <h2 data-t="zbx.title">Problems in Zabbix</h2>
+        <div id="zbx"></div>
       </section>
       <section class="card howto">
         <h2 data-t="graph.howto">How to read</h2>
@@ -80,7 +84,8 @@
         <div><span class="dotc blink" style="width:18px;height:18px;border:3px solid #ffd84a"></span><span data-t="howto.new">New host (last 20 min)</span></div>
         <details><summary data-t="howto.more">More symbols</summary>
           <div><span class="dotc" style="background:#2fbf71;box-shadow:9px -9px 0 -5px #fff"></span><span data-t="howto.unusual">Never seen before (new behaviour)</span></div>
-          <div><span class="dotc" style="background:repeating-linear-gradient(#fff 0 3px,#223252 3px 4px);border-radius:3px;width:14px;height:16px;margin:0 4px"></span><span data-t="howto.finds">Unusual messages in its logs</span></div>
+          <div><span class="dotc" style="background:repeating-linear-gradient(#fff 0 3px,#223252 3px 4px);border-radius:3px;width:14px;height:16px;margin:0 4px"></span><span data-t="howto.finds">Unusual logs, or a regular contact to the Internet</span></div>
+          <div><span class="dotc" style="background:#c4a1ff;clip-path:polygon(50% 0,100% 100%,0 100%);border-radius:0"></span><span data-t="howto.zbx">Problem reported by Zabbix</span></div>
           <div><span class="dotc" style="background:#2fbf71;outline:2px solid #7fe3ff;outline-offset:2px;width:16px;height:16px"></span><span data-t="howto.svc">Service named in Objects</span></div>
           <div><span class="dotc" style="background:#2fbf71;outline:2px dashed #a3c2f0;outline-offset:2px;width:16px;height:16px"></span><span data-t="howto.roles">Router, monitoring or scanner role</span></div>
           <div><span class="dotc" style="background:#3a2c78;border:2px solid #9d86ff;border-radius:50%/35%;width:22px;height:14px"></span><span data-t="howto.router">Router; diamond: gateway of a network</span></div>

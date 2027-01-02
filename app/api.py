@@ -21,6 +21,7 @@ from .m365 import is_node
 from .parse import accept, flow_from_batch_item
 from .services import FQDN
 from .update import Updates
+from .zabbix import media_type
 
 UI = Path(__file__).resolve().parent.parent / "ui"
 WINDOWS = {30, 60, 480, 1440}
@@ -318,6 +319,13 @@ def create_app(state) -> FastAPI:
             k = (str(body["src"]), str(body["dst"]), int(body["port"]))
         except (KeyError, TypeError, ValueError):
             raise HTTPException(400, "src, dst and port")
+        if body.get("regular"):                    # a regular contact to the Internet, kept apart
+            now = int(time.time())
+            if not state.engine.regular.mark(k, bool(body.get("normal"))):
+                raise HTTPException(404, "forgotten since")
+            if body.get("normal"):
+                state.engine.findings.end_regular(k, now)
+            return {"ok": True}
         if not state.engine.baseline.mark(k, bool(body.get("normal"))):
             raise HTTPException(404, "not learned, or forgotten since")
         state.engine.baseline.flush(int(time.time()))
@@ -586,6 +594,18 @@ def create_app(state) -> FastAPI:
         state.settings.data["hosts"] = names
         state.settings.save()
         return {"ok": True, "hosts": names}
+
+    @app.get("/api/zabbix-media-type")
+    async def zabbix_media():
+        """For Zabbix: its problems go to the input that also takes the alarms of aunox, with the same key."""
+        g = state.settings.data["outputs"]["graylog"]
+        if not g["enabled"] or g["protocol"] != "http" or not g.get("key"):
+            raise HTTPException(400, "enter the address of the Graylog with logs and install pack 2 first")
+        if g["host"] == "graylog":
+            raise HTTPException(400, "the Graylog installed with aunox takes alarms only from aunox itself")
+        host = f"[{g['host']}]" if ":" in g["host"] else g["host"]
+        return Response(media_type(f"http://{host}:{g['port']}/gelf", packs.KEY_HEADER, g["key"]), media_type="application/yaml",
+                        headers={"Content-Disposition": 'attachment; filename="aunox-zabbix-media-type.yaml"', "Cache-Control": "no-store"})
 
     @app.get("/api/contentpack/{role}")
     async def contentpack(role: str, request: Request, host: str = "", port: int = 0):

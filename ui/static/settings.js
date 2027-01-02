@@ -111,6 +111,7 @@ function renderFeeds() {
   $('storage').innerHTML = esc(t('set.storage_line', { mb: (st.bytes_on_disk / 1e6).toFixed(1), a: NOX.num(st.arc_a), b: NOX.num(st.arc_b), c: NOX.num(st.arc_c), h: NOX.num(st.hosts), e: NOX.num(st.events) })) +
     '<br>' + esc(t('set.archives_line')) +
     (h.baseline ? '<br>' + esc(h.baseline.learning ? t('set.baseline_learning', { n: h.baseline.days_left, e: NOX.num(h.baseline.entries) }) : t('set.baseline_ready', { e: NOX.num(h.baseline.entries), u: NOX.num(h.baseline.new) })) : '') +
+    (h.regular ? '<br>' + esc(t(h.regular.learning ? 'set.regular_learning' : 'set.regular_ready', { k: NOX.num(h.regular.known) })) : '') +
     (h.routers && h.routers.length ? '<br>' + esc(t('set.routers_line', { r: h.routers.map((r) => r.id).join(', ') })) : '') +
     (h.rdns ? '<br>' + esc(t('set.rdns_line', { c: NOX.num(h.rdns.cached), q: NOX.num(h.rdns.queued), l: NOX.num(h.rdns.lookups) })) : '');
   const seen = [...new Set(['flows', 'events'].flatMap((k) => h.feeds[k].senders.map((s) => s.ip)).filter((ip) => ip !== 'vector'))];
@@ -175,6 +176,10 @@ async function health() {
   setInterval(() => { if (!document.hidden) health(); }, 5000);
   $('packHost').oninput = $('nfHost').oninput = $('clUrl').oninput = packLinks;
   renderUpdate().catch(() => {});
+  $('dlZbx').onclick = async () => {         // an error as text, not as a page
+    const r = await fetch('/api/zabbix-media-type');
+    if (r.ok) { location.href = '/api/zabbix-media-type'; $('zbxMsg').textContent = ''; } else $('zbxMsg').textContent = (await r.json()).detail;
+  };
   $('upCheck').onchange = async () => { try { await NOX.post('/api/settings/updates', { check: $('upCheck').checked }); } catch (e) { /* shown as it is */ } renderUpdate(); };
   $('upNo').onclick = () => sure(false);
   $('upGo').onclick = async () => {

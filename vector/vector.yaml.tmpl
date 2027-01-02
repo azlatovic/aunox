@@ -65,7 +65,7 @@ transforms:
     drop_on_abort: true
     drop_on_error: true
     source: |
-      take = exists(._graph_kind) || exists(.graph_kind) || exists(._anomaly_type) || exists(.anomaly_type)
+      take = exists(._graph_kind) || exists(.graph_kind) || exists(._anomaly_type) || exists(.anomaly_type) || exists(._zabbix_eventid) || exists(.zabbix_eventid)
       if !take {
         code = ._winlogbeat_event_code
         if code == null { code = ._winlogbeat_winlog_event_id }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.0 - 2027-01-02
+- Regular contacts to the Internet: a machine that calls the same address at even intervals for hours, with little data, which no other machine of yours uses. Malware that waits for orders does that, and so do cloud devices, so aunox learns the ones it finds during the first 7 days. After that a new one is marked as unusual, without alarm and mail. All of them are on the host page under Learned traffic, with Normal and Not normal.
+- Problems from Zabbix on the host page and as a small triangle on the graph. Zabbix sends them to Graylog with a media type you download in Settings → Zabbix. Optional, and no mail: Zabbix sends its own.
+- After this update: nothing to change in Graylog. Regular contacts are learned anew for 7 days.
+
 ## 0.17.0 - 2027-01-02
 - Update from the page: Settings → Updates shows a newer version and what it changes, and installs it on a click. Nothing is updated by itself. The container gets no rights on the server; a small service of the server does the work, with the same installer as before.
 - After this update: run the installation command once by hand, it sets that service up. Nothing to change in Graylog.

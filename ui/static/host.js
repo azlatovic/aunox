@@ -68,15 +68,21 @@ function render() {
       `${a.detail.other_targets ? ' · ' + esc(t('host.p_more', { n: NOX.num(a.detail.other_targets) })) : ''}</div>${why}${(a.mitre || []).length ? `<div class="mitre"><span>MITRE ATT&amp;CK®</span>${a.mitre.map((m) => `<div><a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.id)} ↗</a> ${esc(m.name)} <span>· ${esc(m.tactic)}</span></div>`).join('')}</div>` : ''}</div>`;
   }).join('') : `<p class="muted" style="margin:0;font-size:13px">${esc(t('host.no_problems'))}</p>`;
 
-  const fs = p.findings || [];
+  const all = p.findings || [], fs = all.filter((f) => f.type !== 'zabbix'), zs = all.filter((f) => f.type === 'zabbix');
+  $('zbxCard').hidden = !zs.length;
+  $('zbx').innerHTML = zs.map((f) => {
+    const off = f.dismissed || f.ended;
+    return `<div class="find${off ? ' off' : ''}"><div class="t"><b>${esc(t('zbx.sev' + (f.severity || 0)))}</b><span class="muted">${esc(NOX.dateTime(f.first))}</span></div><div class="d">${esc(f.text)}</div>` +
+      `<div class="b">${off ? `<span class="muted">${esc(f.ended ? t('zbx.over', { t: NOX.dateTime(f.ended) }) : t('host.dismissed'))}</span>` : `<button class="btn small" data-fid="${f.id}">${esc(t('find.dismiss'))}</button>`}</div></div>`;
+  }).join('');
   $('findCard').hidden = !fs.length;
   $('finds').innerHTML = fs.map((f) => {
     const off = f.dismissed || f.ended, st = f.dismissed ? t('host.dismissed') : f.ended ? t('find.over', { t: NOX.time(f.ended) }) : f.learning ? t('find.learning') : '';
     return `<div class="find${off ? ' off' : ''}"><div class="t"><b>${esc(t('find.' + f.type))}${f.severity && f.severity !== 'other' ? ' · ' + esc(f.severity) : ''}</b><span class="muted">${esc(NOX.dateTime(f.last))}${f.count > 1 ? ' · ' + NOX.num(f.count) + '×' : ''}</span></div>` +
       (f.sample && f.type.startsWith('new_template') ? '' : `<div class="d">${esc(f.text)}</div>`) + (f.sample ? `<div class="d mono">${esc(f.sample)}</div>` : '') +
-      `<div class="b">${st ? `<span class="muted">${esc(st)}</span>` : ''}${off ? '' : `<button class="btn small" data-fid="${f.id}">${esc(t('find.dismiss'))}</button>`}</div></div>`;
+      `<div class="b">${st ? `<span class="muted">${esc(st)}</span>` : ''}${off ? '' : `<button class="btn small" data-fid="${f.id}">${esc(t(f.type === 'regular' ? 'learn.make' : 'find.dismiss'))}</button>`}</div></div>`;
   }).join('');
-  $('finds').onclick = async (ev) => { const b = ev.target.closest('[data-fid]'); if (!b) return; b.disabled = true; try { await NOX.post('/api/findings/' + b.dataset.fid + '/dismiss', {}); b.closest('.find').classList.add('off'); b.remove(); } catch (e) { b.disabled = false; } };
+  $('zbx').onclick = $('finds').onclick = async (ev) => { const b = ev.target.closest('[data-fid]'); if (!b) return; b.disabled = true; try { await NOX.post('/api/findings/' + b.dataset.fid + '/dismiss', {}); b.closest('.find').classList.add('off'); b.remove(); } catch (e) { b.disabled = false; } };
 
   $('events').innerHTML = p.events.length ? p.events.map((e) => `<div class="ev"><span class="mono muted" style="font-size:12px">${esc(NOX.time(e.ts))}</span>` +
     `<span class="dt" style="background:${EV_COLORS[e.kind] || '#8b9ab0'}"></span><span style="font-size:13px;line-height:1.4">${esc(e.kind === 'restart' ? t('host.ev_restart') : e.text)}</span></div>`).join('')
@@ -194,6 +200,13 @@ async function loadLearned() {
       `<td class="mono" style="font-size:12px">${esc(NOX.port(x.port))}</td><td class="muted" style="font-size:12px">${esc(NOX.dateTime(x.first))}</td><td class="muted" style="font-size:12px">${esc(NOX.ago(d.now - x.last))}</td>` +
       `<td style="font-size:12px;color:${x.new ? '#fff' : '#8b9ab0'}">${x.new ? '● ' : ''}${esc(t(state(x)))}</td><td class="r"><button class="btn small" data-learn="${i}">${esc(t(x.new ? 'learn.make' : 'learn.take'))}</button></td></tr>`).join('')
       : `<tr><td colspan="6" class="muted">${esc(t('learn.none'))}</td></tr>`) + '</tbody>';
+  H.regular = d.regular || [];
+  $('regCard').hidden = !H.regular.length;
+  $('regRows').innerHTML = `<thead><tr><th>${esc(t('host.c_host'))}</th><th>${esc(t('graph.ports'))}</th><th>${esc(t('reg.every'))}</th><th>${esc(t('reg.size'))}</th><th>${esc(t('host.c_last'))}</th><th>${esc(t('learn.state'))}</th><th></th></tr></thead><tbody>` +
+    H.regular.map((x, i) => { const out = x.src === H.ip, other = out ? x.dst : x.src, name = out ? x.name : x.src;
+      return `<tr><td>${out ? '→' : '←'} <a href="/host/${esc(other)}" style="color:#eef3f8;text-decoration:none;overflow-wrap:anywhere">${esc(name)}</a>${name === other ? '' : ` <span class="mono muted" style="font-size:11px">${esc(other)}</span>`}</td>` +
+        `<td class="mono" style="font-size:12px">${esc(NOX.port(x.port, [x.proto]))}</td><td style="font-size:12px">${esc(t('reg.min', { n: Math.round(x.every / 60) }))}</td><td class="muted" style="font-size:12px">${NOX.num(Math.max(1, x.size / 1000))} KB</td><td class="muted" style="font-size:12px">${esc(NOX.ago(d.now - x.last))}</td>` +
+        `<td style="font-size:12px;color:${x.normal ? '#8b9ab0' : '#fff'}">${x.normal ? '' : '● '}${esc(t(x.normal ? 'learn.ok' : 'learn.new'))}</td><td class="r"><button class="btn small" data-reg="${i}">${esc(t(x.normal ? 'learn.take' : 'learn.make'))}</button></td></tr>`; }).join('') + '</tbody>';
   $('learnMore').textContent = d.total > d.rows.length ? t('learn.more', { n: d.rows.length, a: NOX.num(d.total) }) : d.learning ? t('learn.still') : '';
 }
 
@@ -219,6 +232,12 @@ async function load() {
     const b = ev.target.closest('[data-learn]'); if (!b) return;
     const x = H.learned[+b.dataset.learn]; b.disabled = true;
     try { await NOX.post('/api/learned', { src: x.src, dst: x.dst, port: x.port, normal: x.new }); load(); } catch (e) { $('learnMore').textContent = e.message; }
+    loadLearned();
+  };
+  $('regRows').onclick = async (ev) => {
+    const b = ev.target.closest('[data-reg]'); if (!b) return;
+    const x = H.regular[+b.dataset.reg]; b.disabled = true;
+    try { await NOX.post('/api/learned', { src: x.src, dst: x.dst, port: x.port, normal: !x.normal, regular: true }); load(); } catch (e) { $('learnMore').textContent = e.message; }
     loadLearned();
   };
   await load();
