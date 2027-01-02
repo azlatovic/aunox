@@ -123,6 +123,7 @@ def test_iis_logins():
     e = iis()
     assert (e.ok, e.src, e.target, e.user, e.method, e.extra["reason"]) == (False, "10.20.2.9", "10.20.1.7", "alfa\\bob", "IIS", "wrong user or password, /owa/")
     assert e.extra["at"] == 1798621262
+    assert iis(w=2148074252).ok is False                                              # NTLM with a wrong password
     assert iis(w=2148074254) is None and iis(sub=2, w=5) is None                     # ordinary steps of Windows authentication
     assert iis(tail=" 198.51.100.7,+203.0.113.5").src == "203.0.113.5"              # a proxy of ours adds what it saw at the end
     assert iis(c="198.51.100.9", tail=" 10.0.0.1").src == "198.51.100.9"            # anybody can send that header

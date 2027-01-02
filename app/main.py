@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import logging
 import os
 import sys
@@ -14,6 +15,7 @@ import uvicorn
 
 from . import __version__
 from .api import create_app
+from .auth import hash_password, password_error
 from .config import CONFIG_FILE, DATA_DIR, Settings
 from .engine import Engine
 from .ingest import GelfUDP, VectorRunner, vector_binary
@@ -101,6 +103,18 @@ def serve() -> None:
                 proxy_headers=False, server_header=False)
 
 
+def set_password() -> None:
+    if not sys.stdin.isatty():
+        sys.exit("This asks for the password, so it needs a terminal: docker exec -it aunox python -m app set-password")
+    pw = getpass.getpass("New admin password: ")
+    if why := password_error(pw):
+        sys.exit(f"Nothing changed: {why}.")
+    if getpass.getpass("Repeat it: ") != pw:
+        sys.exit("Nothing changed: the two do not match.")
+    Settings(CONFIG_FILE).hand_over_password(hash_password(pw))
+    print("Password changed. Everyone is signed out.")
+
+
 def main(argv=None) -> None:
     p = argparse.ArgumentParser(prog="aunox", description="Aurum NOX: live network and attack view from Graylog")
     sub = p.add_subparsers(dest="cmd")
@@ -109,6 +123,7 @@ def main(argv=None) -> None:
     pk.add_argument("role", choices=["flows", "events"])
     pk.add_argument("--host", default="127.0.0.1")
     pk.add_argument("--port", type=int, default=0)
+    sub.add_parser("set-password", help="set a new admin password; asks for it twice")
     sub.add_parser("reset-password", help="clear the admin password; the setup page asks for a new one")
     sub.add_parser("version")
     args = p.parse_args(argv)
@@ -120,10 +135,10 @@ def main(argv=None) -> None:
         pack = packs.flows_pack(args.host, args.port or 12202) if args.role == "flows" else packs.events_pack(args.host, args.port or 12201)
         print(json.dumps(pack, indent=2))
     elif args.cmd == "reset-password":
-        s = Settings(CONFIG_FILE)
-        s.data["site"]["admin_password"] = ""
-        s.save()
-        print("Admin password cleared. Open the web page to set a new one.")
+        Settings(CONFIG_FILE).hand_over_password("")
+        print("Admin password cleared. Open the web page now and set a new one: until then anyone who opens it can.")
+    elif args.cmd == "set-password":
+        set_password()
     elif args.cmd == "version":
         print(__version__)
 

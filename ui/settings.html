@@ -170,6 +170,17 @@
     </section>
 
   <section class="card">
+    <h3 data-t="set.pw">Password</h3>
+    <form class="form" id="pwForm">
+      <input type="text" name="username" autocomplete="username" value="admin" hidden>
+      <label><span data-t="set.pw_now">Current password</span><input type="password" id="pwNow" autocomplete="current-password" required></label>
+      <label><span data-t="set.pw_new">New password (at least 10 characters)</span><input type="password" id="pwNew" autocomplete="new-password" minlength="10" maxlength="256" required></label>
+      <label><span data-t="setup.password2">Repeat password</span><input type="password" id="pwNew2" autocomplete="new-password" minlength="10" maxlength="256" required></label>
+      <div class="row"><button class="btn small primary" type="submit" data-t="set.pw_change">Change password</button><span id="pwMsg" style="font-size:13px" aria-live="polite"></span></div>
+    </form>
+  </section>
+
+  <section class="card">
     <h3 data-t="set.storage">Storage</h3>
     <div id="storage" class="muted" style="font-size:13px;line-height:1.7"></div>
   </section>

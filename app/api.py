@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, packs
-from .auth import COOKIE, Sessions, check_password, hash_password
+from .auth import COOKIE, Sessions, check_password, hash_password, password_error
 from .ingest import handle_event
 from .m365 import is_node
 from .parse import accept, flow_from_batch_item
@@ -37,6 +37,8 @@ def create_app(state) -> FastAPI:
     async def guard(request: Request, call_next):
         path = request.url.path
         s = state.settings
+        if s.take_password():
+            sessions.clear()
         if not s.configured and not path.startswith(("/setup", "/api/setup", "/static/", "/i18n/", "/ingest/", "/api/ping", "/favicon")):
             return RedirectResponse("/setup") if not path.startswith("/api/") else JSONResponse({"error": "setup required"}, 409)
         if s.configured and not path.startswith(PUBLIC) and not sessions.valid(request.cookies.get(COOKIE)):
@@ -111,11 +113,26 @@ def create_app(state) -> FastAPI:
             raise HTTPException(409, "already set up")
         body = await request.json()
         pw = str(body.get("password", ""))
-        if len(pw) < 10:
-            raise HTTPException(400, "password must have at least 10 characters")
+        if why := password_error(pw):
+            raise HTTPException(400, why)
         s.data["site"]["name"] = str(body.get("site", "")).strip()[:64]
         s.data["site"]["admin_password"] = hash_password(pw)
         s.save()
+        return _session_response({"ok": True})
+
+    @app.post("/api/password")
+    async def change_password(request: Request):
+        """A new password signs every other browser out."""
+        s, body = state.settings, await request.json()
+        await asyncio.sleep(0.3)
+        if not check_password(str(body.get("current", "")), s["site"]["admin_password"]):
+            raise HTTPException(400, "the current password is not correct")
+        pw = str(body.get("password", ""))
+        if why := password_error(pw):
+            raise HTTPException(400, why)
+        s.data["site"]["admin_password"] = hash_password(pw)
+        s.save()
+        sessions.clear()
         return _session_response({"ok": True})
 
     @app.get("/api/ping")

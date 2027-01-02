@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.1 - 2027-01-02
+- Change the admin password in Settings → Password, or with `docker exec -it aunox python -m app set-password` if it is forgotten. Both sign all other browsers out. No restart is needed; `reset-password` needed one and did not say so.
+- IIS: a wrong password with Windows authentication (NTLM, Kerberos) is logged as 401.1 with 2148074252, not 1326. The Sidecar configuration left such lines out and aunox did not count them; now both do. Replace the text of `aunox-iis` if you use it.
+- Sidecar configurations for IIS and PostgreSQL: log files under 1 KB are read too. Newer versions of Filebeat wait until a file is larger, so on a quiet server the first failed logins of a day could be missing.
+
 ## 0.16.0 - 2026-12-30
 - Learned traffic is on the host page: see what aunox knows a host does, and take back what it should not have learned ("Not normal"). What you mark by hand is kept for a year (`keep_marked_days`), no longer for 30 days.
 - Admin access: SSH, RDP, WinBox, VNC, WinRM and Proxmox (`admin_ports`) between machines no longer become normal by themselves on the second day; they stay under Unusual, listed first in its right-click menu, until you mark them as normal. No alarm, no mail.

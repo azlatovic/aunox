@@ -19,6 +19,9 @@ filebeat.inputs:
     paths:
       - C:\inetpub\logs\LogFiles\W3SVC*\*.log
     ignore_older: 24h
+    # newer Filebeat leaves files under 1 KB alone unless told to know files by their number
+    file_identity.native: ~
+    prospector.scanner.fingerprint.enabled: false
     # remove these two lines to send every request; busy sites write millions
     include_lines:
-      - ' 401 1 (1326|1327|1328|1329|1330|1331|1793|1907|1909) '
+      - ' 401 1 (1326|1327|1328|1329|1330|1331|1793|1907|1909|2148074252) '

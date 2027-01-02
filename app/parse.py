@@ -271,7 +271,8 @@ def _at(text: str) -> int:
 # the fields IIS writes unless somebody chose others; X-Forwarded-For comes last if it was added
 IIS_LINE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (\S+) [A-Z]+ (\S+) \S+ (\d+) (\S+) (\S+) \S+ \S+ 401 1 (\d+) \d+(?: (\S.*))?$")
 IIS_REASONS = {"1326": "wrong user or password", "1327": "account restriction", "1328": "outside the allowed hours", "1329": "not allowed from there",
-               "1330": "password expired", "1331": "account disabled", "1793": "account expired", "1907": "password must be changed", "1909": "account locked"}
+               "1330": "password expired", "1331": "account disabled", "1793": "account expired", "1907": "password must be changed", "1909": "account locked",
+               "2148074252": "wrong user or password"}      # SEC_E_LOGON_DENIED: how NTLM and Kerberos report it; 2148074254 is an ordinary step
 
 
 PROXY_NETS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "fc00::/7", "::1/128")]

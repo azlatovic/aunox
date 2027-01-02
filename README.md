@@ -181,7 +181,8 @@ asks for the address and port when you install them.
 Everything aunox keeps is in the `/data` volume (`aunox.yaml`, `aunox.db`).
 To move aunox to another host, copy the volume and start the container.
 
-Forgot the admin password: `docker exec aunox python -m app reset-password`.
+Change the admin password: **Settings → Password**. Forgotten: `docker exec -it aunox python -m app set-password`
+asks for a new one. Both sign everyone else out, and neither needs a restart.
 
 ## Security notes
 

@@ -180,3 +180,32 @@ def test_the_key_for_alarms_stays_secret(tmp_path):
     c.post("/api/settings/outputs/graylog/key")
     q = c.get("/api/contentpack/alarms").json()
     assert q["rev"] == 2 and q["id"] == p.json()["id"] and g["key"] not in str(q)
+
+
+def test_change_password_in_the_page_and_on_the_command_line(tmp_path, monkeypatch):
+    from app import main as cli
+    from app.config import Settings
+    st, c = make(tmp_path)
+    c.post("/api/setup", json={"site": "Test", "password": "long-enough-pw"})
+    other = type(c)(c.app, client=("127.0.0.1", 50001))
+    assert other.post("/api/password", json={"current": "long-enough-pw", "password": "second-password"}).status_code == 401
+    assert other.post("/api/login", json={"password": "long-enough-pw"}).status_code == 200
+    assert c.post("/api/password", json={"current": "wrong", "password": "second-password"}).status_code == 400
+    assert c.post("/api/password", json={"current": "long-enough-pw", "password": "short"}).status_code == 400
+    assert other.get("/api/settings").status_code == 200
+    assert c.post("/api/password", json={"current": "long-enough-pw", "password": "second-password"}).status_code == 200
+    assert c.get("/api/settings").status_code == 200 and other.get("/api/settings").status_code == 401      # the others are out
+    assert other.post("/api/login", json={"password": "long-enough-pw"}).status_code == 401
+
+    # the command line, while the server runs and later saves its settings
+    monkeypatch.setattr(cli, "CONFIG_FILE", st.settings.path)
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(cli.getpass, "getpass", lambda prompt: "third-password")
+    cli.main(["set-password"])
+    assert c.get("/api/settings").status_code == 401
+    st.settings.save()
+    assert c.post("/api/login", json={"password": "second-password"}).status_code == 401
+    assert c.post("/api/login", json={"password": "third-password"}).status_code == 200
+    assert not st.settings.path.with_name("new-password").exists() and Settings(st.settings.path)["site"]["name"] == "Test"
+    cli.main(["reset-password"])
+    assert c.get("/api/settings").status_code == 409

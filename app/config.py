@@ -121,9 +121,31 @@ def _merge(base: dict, over: dict) -> dict:
 class Settings:
     def __init__(self, path: Path = CONFIG_FILE):
         self.path = path
+        self._handed = path.with_name("new-password")
         self.data: dict[str, Any] = copy.deepcopy(DEFAULTS)
         self.ingest_token = secrets.token_urlsafe(24)   # shared only with the built-in Vector
         self.reload()
+        self.take_password()
+
+    # The command line runs beside the server, which holds all settings in memory and would write the old password back.
+    # So the command line leaves the new one (its hash; empty = ask on the setup page) in a file, and the server takes it.
+    def hand_over_password(self, hashed: str) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self._handed.with_suffix(".tmp")
+        with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            f.write(hashed)
+        os.replace(tmp, self._handed)
+
+    def take_password(self) -> bool:
+        """True if the command line has changed the password since the last call."""
+        try:
+            hashed = self._handed.read_text()
+        except FileNotFoundError:
+            return False
+        self.data["site"]["admin_password"] = hashed
+        self.save()
+        self._handed.unlink(missing_ok=True)
+        return True
 
     def reload(self) -> None:
         raw: dict = {}

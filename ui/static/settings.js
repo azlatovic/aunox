@@ -146,5 +146,12 @@ async function health() {
   setInterval(() => { if (!document.hidden) health(); }, 5000);
   $('packHost').oninput = $('nfHost').oninput = $('clUrl').oninput = packLinks;
   $('clearSenders').onclick = () => saveSenders([]);
+  $('pwForm').onsubmit = async (ev) => {
+    ev.preventDefault();
+    const tell = (text, bad) => { $('pwMsg').className = bad ? 'err' : 'ok'; $('pwMsg').textContent = text; };
+    if ($('pwNew').value !== $('pwNew2').value) { tell(NOX.t('setup.mismatch'), true); return; }
+    try { await NOX.post('/api/password', { current: $('pwNow').value, password: $('pwNew').value }); $('pwForm').reset(); tell(NOX.t('set.pw_done')); }
+    catch (e) { tell(e.message, true); }
+  };
   $('logout').onclick = async () => { await NOX.post('/api/logout'); location.href = '/login'; };
 })();

@@ -20,6 +20,9 @@ filebeat.inputs:
       - /var/lib/pgsql/data/log/*.log
       - /var/lib/pgsql/*/data/log/*.log
     ignore_older: 24h
+    # newer Filebeat leaves files under 1 KB alone unless told to know files by their number
+    file_identity.native: ~
+    prospector.scanner.fingerprint.enabled: false
     include_lines:
       - 'FATAL:.*authentication failed for user'
       - 'FATAL:.*no pg_hba\.conf entry'
