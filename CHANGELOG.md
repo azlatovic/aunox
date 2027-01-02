@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.16.0 - 2026-12-30
+- Learned traffic is on the host page: see what aunox knows a host does, and take back what it should not have learned ("Not normal"). What you mark by hand is kept for a year (`keep_marked_days`), no longer for 30 days.
+- Admin access: SSH, RDP, WinBox, VNC, WinRM and Proxmox (`admin_ports`) between machines no longer become normal by themselves on the second day; they stay under Unusual, listed first in its right-click menu, until you mark them as normal. No alarm, no mail.
+- Pack 4, applications: configurations for Graylog Sidecar that collect failed logins of SQL Server, IIS and PostgreSQL. aunox reads failed logins of IIS (Windows and Basic authentication) and PostgreSQL.
+- Panels: the Internet is compact. Equal names, and addresses without a name in one /16, are one entry with a count; click it for the addresses. Names stand beside the circles. Attackers, unusual hosts, your own services and Microsoft 365 always stand alone.
+- Events a collector delivers more than an hour late are not counted as attacks, so a collector that was just installed raises no false alarm.
+
+## 0.15.0 - 2026-12-30
+- Logins to Microsoft SQL Server: failed ones (18456) count for password guessing, spraying and attacks on one account, with the instance and the reason. `graylog/sidecar/aunox-mssql.yml` is the Sidecar configuration that collects them. A right password for a database that is not available is listed, but is no failed login.
+
+## 0.14.3 - 2026-12-30
+- Log anomaly detector (0.6.1): one long log line with many numbers and a blank at the end could keep it busy for good; it then found nothing any more. Such a line now takes no time. Should it ever be stuck for ten minutes, it writes down where and starts again.
+- aunox reports a detector that is silent for more than two hours as a fault, so the alert "aunox: errors" sends mail.
+- Ring and Separate: networks with up to 40 normal hosts keep their names (was 20).
+- Settings, Microsoft 365: when cloudlogs2gelf runs on the server of Graylog, the address to enter there is 127.0.0.1, because the input of its pack listens only there.
+
 ## 0.14.2 - 2026-12-29
 - Graph: a Microsoft 365 tenant stays visible for 7 days after its last sign-in. Without sign-ins in the chosen period it is gray, and says when the last one was.
 

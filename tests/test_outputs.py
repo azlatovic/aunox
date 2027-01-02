@@ -218,3 +218,19 @@ def test_the_pack_brings_the_input_and_its_key():
     assert c["authorization_header_value"] == {"@type": "string", "@value": "s3cret"} and c["port"] == {"@type": "integer", "@value": 12203}
     rule = next(e["data"]["source"]["@value"] for e in packs.events_pack()["entities"] if "route" in e["data"].get("title", {}).get("@value", ""))
     assert 'to_string($message.log_source) != "aunox"' in rule
+
+
+def test_a_silent_detector_is_a_fault(env):                                          # noqa: F811
+    s, _, eng = env
+    now = int(time.time())
+    eng.started, eng._rules_ok = now - 9 * 3600, now
+    assert eng.status()["state"] == "ok"                                              # there never was one
+    eng.findings.state["last"] = now - 4 * 3600
+    assert eng.status()["text"] == "error: the log anomaly detector is silent for 4 h"
+    eng.started = now - 60
+    assert eng.status()["state"] == "ok"                                              # just started: it gets its two hours
+    eng.started, eng.findings.state["last"] = now - 30 * 86400, now - 8 * 86400
+    assert eng.status()["state"] == "ok"
+    s.data["detector"]["enabled"] = False
+    eng.findings.state["last"] = now - 4 * 3600
+    assert eng.status()["state"] == "ok"

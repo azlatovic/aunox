@@ -73,6 +73,7 @@ transforms:
         if code == null { code = ._EventID }
         code = to_string(code) ?? ""
         if code == "4625" || code == "4771" { take = true }
+        if code == "18456" || code == "18453" || code == "18454" { take = true }      # SQL Server
         if code == "4624" {          # thousands a day: only people coming from another machine
           ip = to_string(._winlogbeat_winlog_event_data_IpAddress) ?? ""
           if ip == "" { ip = to_string(._winlog_event_data_IpAddress) ?? "" }
@@ -83,6 +84,9 @@ transforms:
           take = length(ip) > 6 && ip != "127.0.0.1" && user != "" && !ends_with(user, "$") && user != "ANONYMOUS LOGON"
         }
         app = downcase(to_string(._application_name) ?? "")
+        kind = to_string(._filebeat_aunox_app) ?? ""
+        if kind == "iis" { take = contains(to_string(.message) ?? "", " 401 1 ") }
+        if kind == "postgresql" || starts_with(app, "postgres") { take = contains(to_string(.message) ?? "", "FATAL:") }
         if starts_with(app, "nextcloud") {
           text = to_string(.message) ?? ""
           take = contains(text, "\"message\":\"Login ")

@@ -21,6 +21,7 @@ from pathlib import Path
 
 from . import __version__
 
+SIDECAR_DIR = Path(__file__).resolve().parent.parent / "graylog" / "sidecar"
 RULES_DIR = Path(__file__).resolve().parent.parent / "graylog" / "rules"
 CONSTRAINTS = [{"type": "server-version", "version": ">=6.0.0"}]
 KEY_HEADER = "X-Aunox-Key"
@@ -273,4 +274,34 @@ def logs_pack(host: str, port: int, key: str, alarm_port: int, to: list[str]) ->
                 + " Also the input for the alarms of aunox" + (" and alerts that send mail." if to else ".")
                 + " Contains the key of that input: delete the file after installing it.")
     pack["entities"] += alarms_pack(key, 1, alarm_port)["entities"] + (mail_pack(to)["entities"] if to else [])
+    return pack
+
+
+# name of the configuration -> the collector of Graylog Sidecar it is for; Graylog knows these by name and system
+APPS = {"aunox-mssql": ("winlogbeat", "windows"), "aunox-iis": ("filebeat", "windows"),
+        "aunox-postgresql-windows": ("filebeat", "windows"), "aunox-postgresql-linux": ("filebeat", "linux")}
+APPS_REV = 1        # raise it when a file in graylog/sidecar changes
+
+
+def apps_pack() -> dict:
+    """Sidecar configurations for the logs of applications. A pack of its own: uninstalling a pack removes its
+    configurations and with them their assignment to servers, and the other packs change more often."""
+    entities, colors = [], {"winlogbeat": "#5aa9ff", "filebeat": "#2dd4bf"}
+    for name, system in dict.fromkeys(APPS.values()):
+        win = system == "windows"
+        program = f"C:\\Program Files\\Graylog\\sidecar\\{name}.exe" if win else f"/usr/lib/graylog-sidecar/{name}"
+        # taken only by a Graylog that has no such collector; normally the one it has is used and stays as it is
+        entities.append(_entity("sidecar_collector", _id(f"collector-{name}-{system}"), {
+            "name": _s(name), "service_type": _s("svc" if win else "exec"), "node_operating_system": _s(system), "executable_path": _s(program),
+            "execute_parameters": _s('-c "%s"' if win else "-c  %s"), "validation_parameters": _s('test config -c "%s"' if win else "test config -c %s"),
+            "default_template": _s("")}))
+    for app, (name, system) in APPS.items():
+        entities.append(_entity("sidecar_collector_configuration", _id("sidecar-" + app), {
+            "collector_id": _s(_id(f"collector-{name}-{system}")), "title": _s(app), "color": _s(colors[name]),
+            "template": _s((SIDECAR_DIR / f"{app}.yml").read_text(encoding="utf-8"))}))
+    pack = _pack("applications", f"Sidecar configurations for SQL Server, IIS and PostgreSQL (v{__version__})",
+                 "Logins that failed, collected by Graylog Sidecar for Aurum NOX. After installing: System > Sidecars > Administration, "
+                 "assign the configuration to the servers with that application, beside the ones they have. Needs a Beats input on port 5044.",
+                 entities, "", 0, rev=APPS_REV)
+    pack["parameters"] = []
     return pack

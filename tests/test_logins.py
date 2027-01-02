@@ -71,3 +71,105 @@ def test_server_known_only_by_name_and_ordinary_windows_logins(env):
     assert "LONE-SRV" in [x["source"] for x in eng.findings.status()["sources"]]
     eng.add_event(win("4624", host="LONE-SRV"), t + 8)
     assert st.db.execute("SELECT count(*) FROM events WHERE kind='login_ok'").fetchone()[0] == 1
+
+
+def sql(user="aunox-test", why="Reason: Could not find a login matching the name provided.", client="10.20.2.9", code="18456", app="MSSQL$BASE2", host="DB-1", frm="10.20.1.6"):
+    return event_from_message({"host": host, "message": f"Login failed for user '{user}'. {why} [CLIENT: {client}]", "_winlogbeat_event_code": code,
+                               "_winlogbeat_winlog_provider_name": app, "_aunox_from": frm, P + "param1": user, P + "param2": why, P + "param3": f"[CLIENT: {client}]"})
+
+
+def test_sql_server_logins(env):
+    s, st, eng = env
+    e = sql()
+    assert (e.ok, e.src, e.target, e.user, e.method, e.name, e.extra["reason"]) == (False, "10.20.2.9", "10.20.1.6", "aunox-test", "MSSQL", "DB-1", "no such user, instance BASE2")
+    assert sql(app="OtherProgram") is None and sql(code="17000") is None
+    assert sql(client="<local machine>").src == "" and sql(client="127.0.0.1").src == "" and sql(client="fd00::7").src == "fd00::7"
+    assert sql(why="Reason: Password did not match that for the login provided.", app="MSSQLSERVER").extra["reason"] == "wrong password"
+    assert sql(why="Reason: Failed to open the explicitly specified database 'shop'.").ok is None
+    bare = event_from_message({"host": "DB-1", "message": "Login failed for user 'sa'. Reason: x. [CLIENT: 10.20.2.9]", "_EventID": 18456, "_SourceName": "MSSQLSERVER"})
+    assert (bare.user, bare.src) == ("sa", "10.20.2.9")                              # NXLog, without the parameters
+    t = 1_700_000_000
+    eng.add_event(sql(code="18454"), t)
+    assert not st.db.execute("SELECT count(*) FROM events WHERE kind='login_ok'").fetchone()[0]      # programs log in all day
+    for i in range(4):
+        eng.add_event(sql(why="Reason: Failed to open the explicitly specified database 'shop'."), t + i)
+    eng.run_rules(t + 5)
+    assert not eng.alarms
+    for i in range(3):
+        eng.add_event(sql(user="sa"), t + 10 + i)
+    eng.run_rules(t + 15)
+    a = eng.alarms_view(0, now=t + 16)[0]
+    assert a["rule"] == "failed_logins" and a["src"] == "10.20.2.9" and a["targets"] == {"10.20.1.6": 3}
+    assert any("Failed MSSQL login of sa from" in x["text"] for x in st.events_for("10.20.1.6", t, 10))
+
+
+def test_vector_lets_through_every_event_the_parser_knows():
+    import re
+    from pathlib import Path
+    root = Path(__file__).parent.parent
+    code = (root / "app" / "parse.py").read_text()
+    known = {c for group in re.findall(r"code not in \(([^)]*)\)", code) for c in re.findall(r"\d+", group)}
+    passed = set(re.findall(r'code == "(\d+)"', (root / "vector" / "vector.yaml.tmpl").read_text()))
+    assert known == passed and "18456" in known
+
+
+def beat(app, text, **k):
+    return event_from_message({"host": "SRV", "message": text, "_filebeat_aunox_app": app, "_aunox_from": "10.20.1.6", **k})
+
+
+def test_iis_logins():
+    line = "2026-12-30 09:01:02 {s} GET /owa/ - 443 {u} {c} Mozilla/5.0+(X) - 401 {sub} {w} 15"
+    iis = lambda s="10.20.1.7", u="ALFA\\bob", c="10.20.2.9", sub=1, w=1326, tail="": beat("iis", line.format(s=s, u=u, c=c, sub=sub, w=w) + tail)
+    e = iis()
+    assert (e.ok, e.src, e.target, e.user, e.method, e.extra["reason"]) == (False, "10.20.2.9", "10.20.1.7", "alfa\\bob", "IIS", "wrong user or password, /owa/")
+    assert e.extra["at"] == 1798621262
+    assert iis(w=2148074254) is None and iis(sub=2, w=5) is None                     # ordinary steps of Windows authentication
+    assert iis(tail=" 198.51.100.7,+203.0.113.5").src == "203.0.113.5"              # a proxy of ours adds what it saw at the end
+    assert iis(c="198.51.100.9", tail=" 10.0.0.1").src == "198.51.100.9"            # anybody can send that header
+    assert iis(tail=" -").src == "10.20.2.9" and iis(u="-").user == "" and iis(c="::1").src == ""
+    assert beat("iis", "#Fields: date time s-ip") is None and beat("other", line) is None
+
+
+def test_postgresql_logins():
+    pg = lambda text, **k: beat("postgresql", text, **k)
+    e = pg('2026-12-30 10:00:00.123 UTC [4711] 10.20.2.9 app@shop FATAL:  password authentication failed for user "app"')
+    assert (e.ok, e.src, e.target, e.user, e.method, e.extra["reason"]) == (False, "10.20.2.9", "10.20.1.6", "app", "PostgreSQL", "wrong user or password")
+    assert pg('10:00:00 UTC 10.20.2.9(50123) FATAL:  password authentication failed for user "a"').src == "10.20.2.9"          # %r
+    assert pg('10:00:00 UTC fd00::7 FATAL:  password authentication failed for user "a"').src == "fd00::7"
+    assert pg('2026-12-30 10:00:00.123 UTC [4711] app@shop FATAL:  password authentication failed for user "app"').src == ""   # no %h
+    e = pg('x FATAL:  no pg_hba.conf entry for host "198.51.100.4", user "postgres", database "postgres", no encryption')
+    assert (e.src, e.user, e.extra["reason"]) == ("198.51.100.4", "postgres", "not allowed by pg_hba.conf")
+    assert pg('[local] FATAL:  role "bob" does not exist').user == "bob"
+    assert pg('FATAL:  the database system is starting up') is None
+    assert event_from_message({"host": "db", "_application_name": "postgres", "message": '10.20.2.9 FATAL:  password authentication failed for user "x"'}).src == "10.20.2.9"
+
+
+def test_old_events_of_a_new_collector_raise_nothing(env):
+    s, st, eng = env
+    t = 1_700_000_000
+    for i in range(5):
+        eng.add_event(event_from_message({"host": "FS-1", "message": "x", "timestamp": t - 7200, "_winlogbeat_event_code": "4625", P + "IpAddress": "10.20.2.9",
+                                          P + "TargetUserName": "anna", P + "LogonType": "3"}), t + i)
+    eng.run_rules(t + 6)
+    assert not eng.alarms and not st.db.execute("SELECT count(*) FROM events WHERE kind='login_fail'").fetchone()[0]
+
+
+def test_the_pack_with_the_applications():
+    import re
+    from pathlib import Path
+
+    import yaml
+    from app import packs
+    p = packs.apps_pack()
+    data = {k: [e for e in p["entities"] if e["type"]["name"] == k] for k in ("sidecar_collector", "sidecar_collector_configuration")}
+    assert len(p["entities"]) == 7 and p["parameters"] == [] and len({e["id"] for e in p["entities"]}) == 7
+    ids = {e["id"] for e in data["sidecar_collector"]}
+    files = {f.stem for f in (Path(__file__).parent.parent / "graylog" / "sidecar").glob("*.yml")}
+    assert files == set(packs.APPS)
+    for e in data["sidecar_collector_configuration"]:
+        text = e["data"]["template"]["@value"]
+        assert e["data"]["collector_id"]["@value"] in ids
+        c = yaml.safe_load(re.sub(r"\$\{[^}]*\}", "X", text))
+        assert c["output.logstash"]["hosts"] == ["X:5044"] and ("winlogbeat" in c) != ("filebeat.inputs" in c)
+        for pat in (c.get("filebeat.inputs") or [{}])[0].get("include_lines", []):
+            re.compile(pat)

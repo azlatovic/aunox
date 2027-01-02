@@ -1,0 +1,23 @@
+# Microsoft SQL Server: logins that failed (18456) and changed settings such as xp_cmdshell (15457).
+#
+# Collector "winlogbeat on Windows". Assign it beside the configuration the server already has. If that one reads the
+# Application log, add the event IDs there instead: a log read twice counts every login twice.
+# SQL Server writes failed logins by default. Test: a login with a user that does not exist, then search for
+# winlogbeat_event_code:18456
+fields_under_root: true
+fields.collector_node_id: ${sidecar.nodeName}
+fields.gl2_source_collector: ${sidecar.nodeId}
+
+output.logstash:
+  hosts: ["${user.graylog_host}:5044"]
+path:
+  data: ${sidecar.spoolDir!"C:\\Program Files\\Graylog\\sidecar\\cache\\winlogbeat-mssql"}\data
+  logs: ${sidecar.spoolDir!"C:\\Program Files\\Graylog\\sidecar\\cache\\winlogbeat-mssql"}\logs
+tags:
+  - windows
+  - mssql
+winlogbeat:
+  event_logs:
+    - name: Application
+      ignore_older: 24h
+      event_id: 18456, 15457

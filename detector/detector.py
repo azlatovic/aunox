@@ -15,6 +15,7 @@ arrived for:
   4. unusual volume per source (spike / silence)          -> anomaly_type = volume_spike / volume_drop
 Findings go to aunox (GELF UDP) and, if GELF_HOST is set, to a Graylog GELF TCP input.
 """
+import faulthandler
 import gzip
 import hashlib
 import ipaddress
@@ -39,7 +40,7 @@ from drain3.masking import MaskingInstruction
 from drain3.template_miner_config import TemplateMinerConfig
 
 DETECTOR_NAME = "graylog-anomaly"
-VERSION = "0.6"
+VERSION = "0.6.1"
 
 
 # --------------------------------------------------------------------------- config
@@ -192,6 +193,30 @@ def placeholder_info(tmpl):
         lm = LABEL_BEFORE.search(before)
         out.append((m.group(1), lm.group(1).lower() if lm else None))
     return out
+
+
+def values_in(tmpl, text):
+    """What stands in the place of each placeholder, or None if the text does not fit the template.
+    Drain3's own extract_parameters() builds a pattern with one ".+?" per placeholder. When such a pattern does not
+    fit, a blank at the end of the line is enough, trying all the ways to divide the line can take years. Looking for
+    the fixed parts one after another finds the same values and takes one pass."""
+    text = " ".join(text.split())
+    fixed = re.split(r"<(?:\*|" + "|".join(MASKS) + r")>", " ".join(tmpl.split()))
+    if len(fixed) == 1:
+        return [] if fixed[0] == text else None
+    if not text.startswith(fixed[0]):
+        return None
+    out, at = [], len(fixed[0])
+    for part in fixed[1:-1]:
+        end = text.find(part, at + 1)                       # every value has at least one character
+        if end < 0:
+            return None
+        out.append(text[at:end])
+        at = end + len(part)
+    end = len(text) - len(fixed[-1])
+    if end <= at or not text.endswith(fixed[-1]):
+        return None
+    return out + [text[at:end]]
 
 
 # --------------------------------------------------------------------------- state
@@ -537,20 +562,15 @@ class Detector:
     # ---- identifier values inside a template
     def check_params(self, src, cid, tmpl, text):
         out = []
-        try:
-            params = self.miner.extract_parameters(tmpl, text, exact_matching=False)
-        except Exception:
-            return out
+        params = values_in(tmpl, text)
         if not params:
             return out
         info = placeholder_info(tmpl)
-        if len(info) != len(params):
-            info = [(None, None)] * len(params)
         th = hashlib.md5(tmpl.encode("utf-8")).hexdigest()[:8]
         for i, p in enumerate(params):
-            val = str(p.value).strip()
+            val = p.strip()
             mask, label = info[i]
-            kind = value_kind(val, mask or p.mask_name, label)
+            kind = value_kind(val, mask, label)
             if kind is None:
                 continue                     # plain / hex number without a label -> ignored
             key = (src, cid, th, i)
@@ -763,10 +783,12 @@ def main():
              f"{CFG['gelf_host']}:{CFG['gelf_port']}" if CFG["gelf_host"] else "off", det.phase())
     while running["on"]:
         t0 = time.time()
+        faulthandler.dump_traceback_later(600, exit=True)     # a cycle takes seconds; stuck = say where, end, and Docker starts it again
         try:
             det.cycle()
         except Exception as e:  # noqa: BLE001
             log.error("Error in cycle: %s", e)
+        faulthandler.cancel_dump_traceback_later()
         while running["on"] and time.time() - t0 < CFG["poll"]:
             time.sleep(1)
     save_state(det.st)

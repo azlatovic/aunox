@@ -295,10 +295,12 @@ class Engine:
             self.publish("event", {"ip": h["ip"]})
             return
         # login
-        if e.extra.get("system") == "windows":
+        if now - (e.extra.get("at") or now) > 3600:
+            return                          # a collector that was just installed, or was cut off, sends what is long over
+        if e.extra.get("system") in ("windows", "mssql", "iis", "postgresql"):
             if e.ok and not self.failed_before(e.src, now):
                 return                      # an ordinary day at the office; only a login after failures says something
-            e.target = self.findings.ip_of(e.name)[0]        # the log names the server, not its address
+            e.target = self.findings.ip_of(e.name)[0] or e.target        # the log names the server, not its address
             self.findings.note_name(e.name, now)
         if e.target and e.src == e.target:                   # behind a proxy the server sees only itself
             e.src = ""
@@ -385,16 +387,20 @@ class Engine:
         for k in keys:
             who = k[0] if k[0] != BASE_INET else k[1]
             by[who].append(k)
-        for who, ks in list(by.items())[:50]:
-            parts = []
-            for src, dst, port in ks[:5]:
-                other = dst if src == who else src
-                arrow = "→" if src == who else "←"
-                parts.append(f"{arrow} {'Internet' if other == BASE_INET else self.name_of(other)}:{port}")
-            more = f" (+{len(ks) - 5} more)" if len(ks) > 5 else ""
-            peer = ks[0][1] if ks[0][0] == who else ks[0][0]
-            self.store.add_event(ts, "new_behaviour", who, "" if peer == BASE_INET else peer,
-                                 f"New behaviour: {', '.join(parts)}{more}", {"keys": [list(k) for k in ks[:20]]})
+        for who, all_ks in list(by.items())[:50]:
+            admin = [k for k in all_ks if self.baseline.is_admin(k)]
+            for title, ks in (("Admin access", admin), ("New behaviour", [k for k in all_ks if k not in admin])):
+                if not ks:
+                    continue
+                parts = []
+                for src, dst, port in ks[:5]:
+                    other = dst if src == who else src
+                    arrow = "→" if src == who else "←"
+                    parts.append(f"{arrow} {'Internet' if other == BASE_INET else self.name_of(other)}:{port}")
+                more = f" (+{len(ks) - 5} more)" if len(ks) > 5 else ""
+                peer = ks[0][1] if ks[0][0] == who else ks[0][0]
+                self.store.add_event(ts, "new_behaviour", who, "" if peer == BASE_INET else peer,
+                                     f"{title}: {', '.join(parts)}{more}", {"keys": [list(k) for k in ks[:20]]})
             self.publish("event", {"ip": who})
 
     def save_routing(self, now: int) -> None:
@@ -881,6 +887,10 @@ class Engine:
                 continue                # this aunox never had any
             if now - (last or self.started) > 600:
                 bad.append(f"no {what} for {(now - (last or self.started)) // 60} min")
+        # the detector reports at least once an hour; one that was taken away is not missed for longer than a week
+        last = int(self.findings.state.get("last") or 0)
+        if self.findings.enabled() and last > now - 7 * 86400 and now - max(last, self.started) > 7200:
+            bad.append(f"the log anomaly detector is silent for {(now - last) // 3600} h")
         return {"state": "error" if bad else "ok", "text": "error: " + ", ".join(bad) if bad else "ok", **out}
 
     def reopen(self, rule: str, src: str, now: int) -> dict | None:
@@ -1112,11 +1122,15 @@ class Engine:
 
         mon = {ip for ip, r in roles.items() if r == "monitoring"}
         bl = self.baseline if self.baseline.enabled() else None
+        admin: dict[tuple, dict] = {}                # who administers what, for the first time
         for s, d, port, conns, b, last in pairs:
             new = bool(bl and port >= 0 and bl.is_new(bl.key(s, d, port), now))
             if (internal(s) and not self.exists(s)) or (internal(d) and not self.exists(d)):
                 continue                         # left over from a scan: nobody is there
             seen = protos.get((s, d, port), ())
+            if new and bl.is_admin(bl.key(s, d, port)):
+                x = admin.setdefault((s, d, port), {"src": s, "dst": d, "port": port, "src_name": self.name_of(s), "dst_name": self.name_of(d), "last": 0})
+                x["last"] = max(x["last"], last)
             s, d = fold(s), fold(d)
             if s is None or d is None or s == d:
                 continue
@@ -1253,7 +1267,7 @@ class Engine:
         return {"now": now, "window_min": window_s // 60, "site": self.s["site"].get("name", ""), "inet": inet,
                 "groups": sorted(groups.values(), key=lambda g: (g["internet"], g["id"])),
                 "nodes": list(nodes.values()), "edges": out_edges,
-                "alarms": [a for a in alarms if a["active"]], "findings": found[:50],
+                "alarms": [a for a in alarms if a["active"]], "findings": found[:50], "admin": sorted(admin.values(), key=lambda x: -x["last"])[:50],
                 "baseline": self.baseline.status(now), "routing": self.routing(groups), "primary": self.primary(groups),
                 "nets_key": json.dumps(self.s["networks"] or [], sort_keys=True), "hypervisors": hyper}
 
@@ -1391,6 +1405,22 @@ class Engine:
             "problems": alarms,
             "events": events,
         }
+
+    def learned(self, ip: str, q: str = "", now: int | None = None) -> dict:
+        """What aunox has learned about one host, the unusual first."""
+        now, bl, q, rows = now or int(time.time()), self.baseline, q.strip().lower(), []
+        for k, r in list(bl.rows.items()):
+            if ip not in k[:2]:
+                continue
+            out = k[0] == ip
+            other = k[1] if out else k[0]
+            name = "Internet" if other == BASE_INET else self.name_of(other)
+            if q and q not in name.lower() and q not in other and q != str(k[2]):
+                continue
+            rows.append({"src": k[0], "dst": k[1], "port": k[2], "out": out, "other": other, "name": name, "first": r[0], "last": r[1],
+                         "days": r[2], "conns": r[4], "marked": r[5], "new": bl.is_new(k, now), "admin": bl.is_admin(k)})
+        rows.sort(key=lambda x: (not x["new"], not (x["new"] and x["admin"]), -x["last"]))
+        return {"now": now, "learning": bl.learning(now), "total": len(rows), "rows": rows[:200]}
 
     def health(self, now: int | None = None) -> dict:
         now = now or int(time.time())

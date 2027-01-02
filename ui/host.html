@@ -52,6 +52,14 @@
         <h3 id="portsTitle" data-t="host.ports">Ports and protocols</h3>
         <div id="ports"></div>
       </section>
+      <section class="card" id="learnCard">
+        <details id="learn"><summary><h3 style="display:inline" data-t="learn.title">Learned traffic</h3></summary>
+          <p class="muted" style="font-size:13px;line-height:1.5;margin:8px 0" data-t="learn.text">What aunox knows this host does. Take back what it should not have learned; what you mark yourself is kept for a year.</p>
+          <input type="text" id="learnQ" data-t-ph="learn.find" placeholder="Name, address or port" autocomplete="off" style="width:100%;max-width:280px;margin-bottom:8px">
+          <div style="overflow:auto;max-height:460px"><table id="learnRows"></table></div>
+          <p class="muted" id="learnMore" style="font-size:12px;margin:8px 0 0"></p>
+        </details>
+      </section>
     </main>
     <aside style="flex:1 1 340px;gap:16px">
       <section class="card" id="problemsCard">

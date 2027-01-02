@@ -85,7 +85,29 @@
           <div class="c3">
             <div><label><span data-t="set.cl_addr">Address of its page</span><input type="text" id="clUrl" class="mono" placeholder="https://10.0.0.9:8443" autocomplete="off"></label><button class="btn small" id="clOpen" data-t="set.cl_open">Open its page</button></div>
             <div><b data-t="set.cl_there">There, in “2. Connect Graylog”</b><ol><li data-t="set.cl_1">Enter who gets the mail, Save</li><li data-t="set.cl_2">Download content pack</li><li data-t="set.cl_3">Install it in Graylog, start its stream</li><li data-t="set.cl_4">Enter the address, Save and test</li></ol></div>
-            <div><label><span data-t="set.cl_gelf">Address to enter there</span><input type="text" id="clGelf" class="mono" readonly></label><button class="btn small" id="clCopy" data-t="set.copy">Copy</button></div>
+            <div><label><span data-t="set.cl_gelf">Address to enter there</span><input type="text" id="clGelf" class="mono" readonly></label><p id="clListen" data-t="set.cl_listen" hidden>It is not on the server of Graylog: when you install pack 3, set “Listen address” to 0.0.0.0.</p><button class="btn small" id="clCopy" data-t="set.copy">Copy</button></div>
+          </div>
+        </div>
+      </div>
+    </details>
+    <details id="apps">
+      <summary data-t="set.apps">Applications: SQL Server, IIS, PostgreSQL (optional)</summary>
+      <div class="up">
+        <div class="ar in u1"><b>↑</b><span data-t="set.install_here">install here</span></div>
+        <div class="ar u2"><b>↑</b><i></i><span><span data-t="set.l_apps">failed logins, all the time</span><br>TCP 5044</span><i></i></div>
+        <div class="nd pk u3">
+          <h4 data-t="set.p4">Pack 4: applications</h4><p data-t="set.p4_text">Goes on the Graylog with logs. Configurations for Graylog Sidecar, which must already run on the servers</p>
+          <div class="c3"><ul><li><span class="mono">aunox-mssql</span></li><li><span class="mono">aunox-iis</span></li></ul><ul><li><span class="mono">aunox-postgresql-windows</span></li><li><span class="mono">aunox-postgresql-linux</span></li></ul>
+          <div><a class="btn small primary" id="dlApps" href="/api/contentpack/applications" download data-t="set.dl4">Download pack 4</a></div></div>
+          <p data-t="set.p4_note">Then System → Sidecars → Administration: assign the one that fits to each server, beside those it has. Uninstalling the pack takes the configurations off the servers again.</p>
+        </div>
+        <div class="ar in u4"><b>↓</b><span data-t="set.assign">assign to servers</span></div>
+        <div class="nd u5">
+          <h4 data-t="set.apps_servers">Servers with these applications</h4>
+          <div class="c3">
+            <div><b>Microsoft SQL Server</b><p data-t="set.app_mssql">Nothing to set: it writes failed logins by itself.</p></div>
+            <div><b>Microsoft IIS</b><p data-t="set.app_iis">Windows and Basic authentication; login forms of web pages are not in its log. Behind a proxy add the field X-Forwarded-For to the log.</p></div>
+            <div><b>PostgreSQL</b><p><span data-t="set.app_pg">So that the log says from where, in postgresql.conf, then reload:</span> <span class="mono" style="overflow-wrap:anywhere">log_line_prefix = '%m [%p] %h %q%u@%d '</span></p></div>
           </div>
         </div>
       </div>

@@ -86,7 +86,9 @@ DEFAULTS: dict[str, Any] = {
     # cloudlogs2gelf. Only shown and written into content packs; the Graylog with the logs is outputs.graylog.host
     "links": {"aunox": "", "netflow": "", "cloudlogs": ""},
     # learned normal traffic: after learn_days, traffic never seen before is "new behaviour"
-    "baseline": {"enabled": True, "learn_days": 7, "normal_after_days": 2, "keep_days": 30,
+    "baseline": {"enabled": True, "learn_days": 7, "normal_after_days": 2, "keep_days": 30, "keep_marked_days": 365,
+                 # administration: SSH, Telnet, RDP, VNC, WinRM, WinBox, MikroTik API, Proxmox
+                 "admin_ports": [22, 23, 3389, 5900, 5901, 5985, 5986, 8291, 8728, 8729, 8006],
                  "max_entries": 200000, "events": True},
     # reverse DNS (PTR) names for addresses on the graph, cached by the record's TTL
     "rdns": {"enabled": True, "per_second": 2, "attackers": False, "internal": False,

@@ -265,7 +265,7 @@ def create_app(state) -> FastAPI:
             dismissed += state.engine.findings.dismiss(int(time.time()), ip=ip)
         normal = 0
         if body.get("normal"):
-            normal = state.engine.baseline.confirm_host(ip)
+            normal = state.engine.baseline.confirm_host(ip, int(time.time()))
             state.engine.baseline.flush(int(time.time()))
         return {"ok": True, "ip": ip, "name": (d.get("hosts") or {}).get(ip, ""), "role": state.settings.role(ip),
                 "ignored": ip in d["flows"]["ignore_hosts"], "dismissed": dismissed, "normal": normal}
@@ -285,6 +285,24 @@ def create_app(state) -> FastAPI:
         n = state.engine.baseline.confirm_all(now, until)
         state.engine.baseline.flush(now)
         return {"ok": True, "normal": n, "dismissed": sum(state.engine.findings.dismiss(now, ip=str(ip)) for ip in hosts)}
+
+    @app.get("/api/learned/{ip}")
+    async def learned(ip: str, q: str = ""):
+        _check_ip(ip)
+        return state.engine.learned(ip, q[:100])
+
+    @app.post("/api/learned")
+    async def mark_learned(request: Request):
+        """One piece of behaviour is normal, or is not."""
+        body = await request.json()
+        try:
+            k = (str(body["src"]), str(body["dst"]), int(body["port"]))
+        except (KeyError, TypeError, ValueError):
+            raise HTTPException(400, "src, dst and port")
+        if not state.engine.baseline.mark(k, bool(body.get("normal"))):
+            raise HTTPException(404, "not learned, or forgotten since")
+        state.engine.baseline.flush(int(time.time()))
+        return {"ok": True}
 
     @app.get("/api/host/{ip}")
     async def host(ip: str, window: int = 480):
@@ -555,13 +573,15 @@ def create_app(state) -> FastAPI:
                 g.update(pack_hash=digest, pack_rev=int(g.get("pack_rev") or 0) + 1)
                 state.settings.save()
             pack["rev"] = g["pack_rev"]
+        elif role == "applications":
+            pack = packs.apps_pack()
         elif role == "mail":
             g = state.settings["outputs"]["graylog"]
             if not g.get("mail_to"):
                 raise HTTPException(400, "enter who gets the mail and save first")
             pack = packs.mail_pack(g["mail_to"], int(g.get("mail_rev") or 0))
         else:
-            raise HTTPException(404, "role is flows, logs, events, alarms or mail")
+            raise HTTPException(404, "role is flows, logs, applications, events, alarms or mail")
         return Response(json.dumps(pack, indent=2), media_type="application/json",
                         headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="aunox-{role}.json"'})
 

@@ -1,0 +1,24 @@
+# Microsoft IIS: logins with Windows or Basic authentication that failed (401.1 with the reason of Windows).
+# Collector "filebeat on Windows". Logins through a form of the web application are not in this log.
+#
+# IIS behind a proxy writes the address of the proxy. Then let the proxy add X-Forwarded-For, and in IIS Manager:
+# Logging > Select Fields > Add Field: X-Forwarded-For, Request Header. Leave the other fields as they are.
+fields_under_root: true
+fields.collector_node_id: ${sidecar.nodeName}
+fields.gl2_source_collector: ${sidecar.nodeId}
+fields.aunox_app: iis
+
+output.logstash:
+  hosts: ["${user.graylog_host}:5044"]
+path:
+  data: ${sidecar.spoolDir!"C:\\Program Files\\Graylog\\sidecar\\cache\\filebeat-iis"}\data
+  logs: ${sidecar.spoolDir!"C:\\Program Files\\Graylog\\sidecar\\cache\\filebeat-iis"}\logs
+filebeat.inputs:
+  - type: filestream
+    id: aunox-iis
+    paths:
+      - C:\inetpub\logs\LogFiles\W3SVC*\*.log
+    ignore_older: 24h
+    # remove these two lines to send every request; busy sites write millions
+    include_lines:
+      - ' 401 1 (1326|1327|1328|1329|1330|1331|1793|1907|1909) '

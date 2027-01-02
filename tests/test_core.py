@@ -300,11 +300,36 @@ def test_baseline_learns_then_flags_new(env):
     e = [x for x in g["edges"] if {x["a"], x["b"]} == {"10.20.2.5", "10.20.1.4"}][0]
     assert e["unusual"] == [3389] and g["baseline"]["new"] == 1
     # seen again on another day: normal by itself; or confirmed by hand
-    assert eng.baseline.confirm_host("10.20.2.5") >= 1 and not bl.is_new(k, after)
+    assert eng.baseline.confirm_host("10.20.2.5", after) >= 1 and not bl.is_new(k, after)
     bl.flush(after)
     from app.baseline import Baseline
     again = Baseline(eng.store.db, eng.s, eng.store.meta_get, eng.store.meta_set)
     assert again.rows[k][5] == 1 and again.since == bl.since
+
+
+def test_admin_access_marks_and_the_way_back(env):
+    _, _, eng = env
+    bl, day = eng.baseline, 86400
+    t = bl.learn_end() + 10 * day
+    minute = lambda port, src="10.20.2.5", dst="10.20.1.4": {(src, dst, port, "TCP"): [2, 900]}
+    rdp, web, out = ("10.20.2.5", "10.20.1.4", 3389), ("10.20.2.5", "10.20.1.4", 8443), ("10.20.2.5", "internet", 22)
+    for i in range(3):                                                    # three days in a row
+        for m in (minute(3389), minute(8443), minute(22, dst="142.250.1.1")):
+            bl.learn(t + i * day, m, {})
+    now = t + 2 * day
+    assert bl.is_new(rdp, now) and not bl.is_new(web, now) and not bl.is_new(out, now)       # only administration stays unusual
+    eng.new_behaviour(now, [rdp, web])
+    assert [e["text"].split(":")[0] for e in eng.store.events_for("10.20.2.5", now)] in (["Admin access", "New behaviour"], ["New behaviour", "Admin access"])
+    assert bl.mark(rdp, True) and not bl.is_new(rdp, now) and not bl.mark(("a", "b", 1), True)
+    assert bl.mark(web, False) and bl.is_new(web, now)
+    assert bl.learn(now + day, minute(8443), {}) == [web] and bl.learn(now + day + 60, minute(8443), {}) == []       # said once a day
+    rows = eng.learned("10.20.1.4", now=now + day)["rows"]
+    assert [(r["port"], r["marked"], r["new"]) for r in rows] == [(8443, 2, True), (3389, 1, False)]
+    assert [r["port"] for r in eng.learned("10.20.1.4", "3389", now)["rows"]] == [3389]
+    bl.prune(now + 200 * day)
+    assert rdp in bl.rows and web in bl.rows and out not in bl.rows       # marked by hand: kept for a year
+    bl.prune(now + 370 * day)
+    assert not bl.rows
 
 
 def test_routing_from_exporter(env):

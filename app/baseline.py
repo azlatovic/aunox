@@ -8,7 +8,10 @@ so "this PC uses HTTPS to the Internet" is one piece of behaviour, not thousands
 - After that, something never seen before is "new behaviour": an event on the host page and an
   "unusual" mark on the graph. It becomes normal by itself once it has been seen on
   `normal_after_days` different days, or at once with "Mark as normal" (right-click).
-- Behaviour not seen for `keep_days` is forgotten.
+- Administration of one machine from another (`admin_ports`: SSH, RDP, WinBox ...) never becomes normal by
+  itself: somebody who is not supposed to be there comes back the next day as well. It needs "Mark as normal".
+- Behaviour not seen for `keep_days` is forgotten; what somebody marked by hand is kept for `keep_marked_days`.
+- "Not normal" on the host page takes learned behaviour back: it is unusual until marked as normal.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ CREATE TABLE IF NOT EXISTS baseline (src TEXT, dst TEXT, port INTEGER, first INT
 """
 INTERNET = "internet"
 DAY = 86400
+NORMAL, NOT_NORMAL = 1, 2             # what somebody said about it by hand; 0 = nothing
 
 
 class Baseline:
@@ -59,9 +63,15 @@ class Baseline:
     def is_new(self, k: tuple, now: int) -> bool:
         """Seen after the learning period and not normal yet."""
         r = self.rows.get(k)
-        if r is None or r[5] or r[0] < self.learn_end():
+        if r is None or r[5] == NORMAL:
             return False
-        return r[2] < int(self.cfg.get("normal_after_days", 2))
+        if r[5] == NOT_NORMAL:
+            return True
+        return r[0] >= self.learn_end() and (self.is_admin(k) or r[2] < int(self.cfg.get("normal_after_days", 2)))
+
+    def is_admin(self, k: tuple) -> bool:
+        """Somebody administers a machine of ours."""
+        return k[1] != INTERNET and k[2] in (self.cfg.get("admin_ports") or ())
 
     def learn(self, ts: int, minute: dict, probes: dict) -> list[tuple]:
         """minute: (src, dst, port, proto) -> [conns, bytes]; probes: same key -> attempts.
@@ -87,17 +97,27 @@ class Baseline:
                 r[1] = ts
                 r[4] += conns
                 if r[3] != day:
+                    if r[5] == NOT_NORMAL:
+                        new.append(k)               # said to be wrong, and here it is again: once a day
                     r[2] += 1
                     r[3] = day
             self.dirty.add(k)
         return new
 
-    def confirm_host(self, ip: str) -> int:
-        """Mark everything this host does (or that is done to it) as normal."""
+    def mark(self, k: tuple, normal: bool) -> bool:
+        r = self.rows.get(k)
+        if r is None:
+            return False
+        r[5] = NORMAL if normal else NOT_NORMAL
+        self.dirty.add(k)
+        return True
+
+    def confirm_host(self, ip: str, now: int) -> int:
+        """Mark all new behaviour of this host, or towards it, as normal."""
         n = 0
         for k, r in self.rows.items():
-            if ip in (k[0], k[1]) and not r[5]:
-                r[5] = 1
+            if ip in (k[0], k[1]) and self.is_new(k, now):
+                r[5] = NORMAL
                 self.dirty.add(k)
                 n += 1
         return n
@@ -107,7 +127,7 @@ class Baseline:
         n = 0
         for k, r in self.rows.items():
             if r[0] <= until and self.is_new(k, now):
-                r[5] = 1
+                r[5] = NORMAL
                 self.dirty.add(k)
                 n += 1
         return n
@@ -127,7 +147,8 @@ class Baseline:
 
     def prune(self, now: int) -> None:
         old = now - int(self.cfg.get("keep_days", 30)) * DAY
-        gone = [k for k, r in self.rows.items() if r[1] < old]
+        marked = now - int(self.cfg.get("keep_marked_days", 365)) * DAY
+        gone = [k for k, r in self.rows.items() if r[1] < (marked if r[5] else old)]
         for k in gone:
             del self.rows[k]
         if gone:

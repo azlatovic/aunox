@@ -14,7 +14,10 @@ function packLinks() {
   $('alarmsPort').textContent = ($('ogProto').value === 'udp' ? 'UDP ' : 'TCP ') + $('ogPort').value;
   $('ogHost').textContent = lg || '–';
   const real = lg === 'graylog' ? au : lg;                       // "graylog" is a name only inside Docker
-  $('clGelf').value = real ? `http://${real.includes(':') ? `[${real}]` : real}:12202/gelf` : '';
+  // beside Graylog, as its installer expects, it sends to 127.0.0.1: the input of its pack listens only there
+  const page = (val('clUrl').match(/^(?:https?:\/\/)?(\[[^\]]+\]|[^:/]+)/) || [])[1] || '', beside = !page || page.replace(/[\[\]]/g, '') === real;
+  $('clGelf').value = beside ? 'http://127.0.0.1:12202/gelf' : real ? `http://${real.includes(':') ? `[${real}]` : real}:12202/gelf` : '';
+  $('clListen').hidden = beside;
   $('where').textContent = lg === 'graylog' ? t('set.where_own') : !nf || !lg ? t('set.where_none') : nf === lg ? t('set.where_one', { a: nf }) : t('set.where_two', { a: nf, b: lg });
 }
 
@@ -141,7 +144,7 @@ async function health() {
   if (new URLSearchParams(location.search).get('welcome')) $('welcome').hidden = false;
   await load(); await health();
   setInterval(() => { if (!document.hidden) health(); }, 5000);
-  $('packHost').oninput = $('nfHost').oninput = packLinks;
+  $('packHost').oninput = $('nfHost').oninput = $('clUrl').oninput = packLinks;
   $('clearSenders').onclick = () => saveSenders([]);
   $('logout').onclick = async () => { await NOX.post('/api/logout'); location.href = '/login'; };
 })();

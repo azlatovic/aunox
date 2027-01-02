@@ -33,6 +33,7 @@ credentials. An optional second container finds unusual messages in the logs.
 - A successful login after failed ones, or a scan and a login attack from one source, is
   raised to "serious" and stays until you dismiss it.
 - Logins are read from SSH, Proxmox, MikroTik, Windows (Winlogbeat: 4625, 4771, 4624),
+  Microsoft SQL Server (18456), Microsoft IIS (401.1) and PostgreSQL through Graylog Sidecar (pack 4),
   Nextcloud, Open WebUI and Zabbix logs.
 - Microsoft 365 sign-ins, from the messages of cloudlogs2gelf (`log_source:m365`): counted by
   the time of the event, with higher limits for offices that share one address. The right
@@ -130,6 +131,8 @@ Open `http://<address>:8090`:
    A Graylog that `--with-graylog` installed has all of this already. More Graylogs with logs get the pack
    behind the link **Logs only**. For Microsoft 365 open that part of the scheme: it leads to
    [cloudlogs2gelf](https://github.com/azlatovic/cloudlogs2gelf), which brings its own pack.
+   For SQL Server, IIS and PostgreSQL open **Applications**: pack 4 goes on the Graylog with the logs, then assign its
+   configurations to the servers under System → Sidecars. The files are also in `graylog/sidecar`.
 3. **Name your networks** on the Objects page.
 
 ### Later
@@ -215,6 +218,7 @@ output at its port 12210/udp and set `GELF_HOST` for the findings.
 |---|---|---|
 | `aunox-flows` (pack 1) | stream "aunox flows" (messages with `nf_src_address`), GELF UDP output | no |
 | `aunox-logs` (pack 2) | all of `aunox-events`, input "aunox alarms" (GELF HTTP, port 12203, asks for a key), with recipients also 5 alerts and the notification "aunox mail" | no |
+| `aunox-applications` (pack 4) | Sidecar configurations `aunox-mssql`, `aunox-iis`, `aunox-postgresql-windows`, `aunox-postgresql-linux`; you assign them to servers | no |
 | `aunox-events` (logs only) | 16 pipeline rules `aunox: …`, pipeline "aunox events" on the Default Stream, stream "aunox events", GELF UDP output | no; messages stay in the Default Stream |
 
 The login rules recognise OpenSSH, Proxmox web, MikroTik (VPN, admin, failed)

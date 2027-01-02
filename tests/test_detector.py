@@ -78,3 +78,18 @@ def test_only_a_silent_source_is_reported_not_a_dead_feed(det):
     for i in range(12):
         window(t + i * step, web=20)
     assert drops(d) == []
+
+
+def test_a_line_that_does_not_fit_is_given_up_at_once(det):
+    m, d, _ = det
+    tmpl = " ".join("<*>" for _ in range(40)) + " end"
+    line = " ".join(f"x{i}" for i in range(40)) + " end"
+    t0 = time.time()
+    assert len(m.values_in(tmpl, line + "  \n")) == 40                               # Drain3's own pattern never comes back from this
+    assert m.values_in(tmpl, line + " more") is None
+    assert m.values_in("port=<NUM> from <IP>:<NUM>", "port=22 from 10.0.0.1:5000") == ["22", "10.0.0.1", "5000"]
+    assert m.values_in("all well", "all  well ") == [] and m.values_in("a <*>", "a") is None
+    for i in range(3):                                                               # the whole way, as the logs come
+        for k in range(30):
+            d.process({"source": "nas", "message": " ".join(f"{w}{i}{k} {k * i}" for w in "abcdefghijklmnop") + " done ", "timestamp": ""})
+    assert time.time() - t0 < 5

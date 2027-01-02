@@ -182,6 +182,21 @@ function chart(p) {
   $('chart').innerHTML = out;
 }
 
+// What aunox learned about this host; a button turns each piece into its opposite.
+async function loadLearned() {
+  const esc = NOX.esc, t = NOX.t;
+  let d;
+  try { d = await NOX.api('/api/learned/' + encodeURIComponent(H.ip) + '?q=' + encodeURIComponent($('learnQ').value)); } catch (e) { $('learnMore').textContent = e.message; return; }
+  const state = (x) => (x.marked === 2 ? 'learn.no' : x.marked === 1 ? 'learn.hand' : x.new ? (x.admin ? 'learn.admin' : 'learn.new') : 'learn.ok');
+  H.learned = d.rows;
+  $('learnRows').innerHTML = `<thead><tr><th>${esc(t('host.c_host'))}</th><th>${esc(t('graph.ports'))}</th><th>${esc(t('learn.first'))}</th><th>${esc(t('host.c_last'))}</th><th>${esc(t('learn.state'))}</th><th></th></tr></thead><tbody>` +
+    (d.rows.length ? d.rows.map((x, i) => `<tr><td>${x.out ? '→' : '←'} ${x.other === 'internet' ? esc(x.name) : `<a href="/host/${esc(x.other)}" style="color:#eef3f8;text-decoration:none">${esc(x.name)}</a>${x.name === x.other ? '' : ` <span class="mono muted" style="font-size:11px">${esc(NOX.addr(x.other))}</span>`}`}</td>` +
+      `<td class="mono" style="font-size:12px">${esc(NOX.port(x.port))}</td><td class="muted" style="font-size:12px">${esc(NOX.dateTime(x.first))}</td><td class="muted" style="font-size:12px">${esc(NOX.ago(d.now - x.last))}</td>` +
+      `<td style="font-size:12px;color:${x.new ? '#fff' : '#8b9ab0'}">${x.new ? '● ' : ''}${esc(t(state(x)))}</td><td class="r"><button class="btn small" data-learn="${i}">${esc(t(x.new ? 'learn.make' : 'learn.take'))}</button></td></tr>`).join('')
+      : `<tr><td colspan="6" class="muted">${esc(t('learn.none'))}</td></tr>`) + '</tbody>';
+  $('learnMore').textContent = d.total > d.rows.length ? t('learn.more', { n: d.rows.length, a: NOX.num(d.total) }) : d.learning ? t('learn.still') : '';
+}
+
 async function load() {
   try {
     H.data = await NOX.api('/api/host/' + encodeURIComponent(H.ip) + '?window=' + H.win);
@@ -195,6 +210,17 @@ async function load() {
     const b = ev.target.closest('[data-win]');
     if (b) { H.win = +b.dataset.win; load(); }
   });
+  if (H.ip.includes(':') && H.ip.startsWith('m365')) $('learnCard').hidden = true;
+  $('learn').ontoggle = () => { if ($('learn').open) loadLearned(); };
+  if (location.hash === '#learn') $('learn').open = true;
+  let typing = null;
+  $('learnQ').oninput = () => { clearTimeout(typing); typing = setTimeout(loadLearned, 300); };
+  $('learnRows').onclick = async (ev) => {
+    const b = ev.target.closest('[data-learn]'); if (!b) return;
+    const x = H.learned[+b.dataset.learn]; b.disabled = true;
+    try { await NOX.post('/api/learned', { src: x.src, dst: x.dst, port: x.port, normal: x.new }); load(); } catch (e) { $('learnMore').textContent = e.message; }
+    loadLearned();
+  };
   await load();
   let soon = null;
   NOX.live((msg) => {

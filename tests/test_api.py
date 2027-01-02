@@ -136,6 +136,18 @@ def test_one_pack_for_the_graylog_with_the_logs(tmp_path):
     assert get()["rev"] == 3
 
 
+def test_learned_traffic_can_be_marked(tmp_path):
+    st, c = make(tmp_path)
+    st.engine.outputs = None
+    c.post("/api/setup", json={"password": "long-enough-pw"})
+    st.engine.baseline.learn(1_700_000_000, {("10.20.2.5", "10.20.1.4", 445, "TCP"): [2, 900]}, {})
+    k = {"src": "10.20.2.5", "dst": "10.20.1.4", "port": 445}
+    assert c.post("/api/learned", json={**k, "normal": False}).status_code == 200
+    r = c.get("/api/learned/10.20.1.4").json()
+    assert r["total"] == 1 and r["rows"][0]["new"] and r["rows"][0]["marked"] == 2
+    assert c.post("/api/learned", json={**k, "port": 1}).status_code == 404 and c.post("/api/learned", json={"src": "x"}).status_code == 400
+
+
 def test_addresses_of_the_scheme(tmp_path):
     st, c = make(tmp_path)
     st.engine.outputs = None

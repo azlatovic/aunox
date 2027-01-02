@@ -1,0 +1,26 @@
+# PostgreSQL: logins that failed. Collector "filebeat on Linux".
+#
+# PostgreSQL does not write where a login comes from unless it is told to. In postgresql.conf put %h into the prefix, then
+# reload (no restart):  log_line_prefix = '%m [%p] %h %q%u@%d '     and     SELECT pg_reload_conf();
+fields_under_root: true
+fields.collector_node_id: ${sidecar.nodeName}
+fields.gl2_source_collector: ${sidecar.nodeId}
+fields.aunox_app: postgresql
+
+output.logstash:
+  hosts: ["${user.graylog_host}:5044"]
+path:
+  data: ${sidecar.spoolDir!"/var/lib/graylog-sidecar/collectors/filebeat-postgresql"}/data
+  logs: ${sidecar.spoolDir!"/var/lib/graylog-sidecar/collectors/filebeat-postgresql"}/log
+filebeat.inputs:
+  - type: filestream
+    id: aunox-postgresql
+    paths:
+      - /var/log/postgresql/*.log
+      - /var/lib/pgsql/data/log/*.log
+      - /var/lib/pgsql/*/data/log/*.log
+    ignore_older: 24h
+    include_lines:
+      - 'FATAL:.*authentication failed for user'
+      - 'FATAL:.*no pg_hba\.conf entry'
+      - 'FATAL:.*role ".*" does not exist'

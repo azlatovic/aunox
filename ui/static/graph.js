@@ -39,7 +39,7 @@ const ROLE_RING = { monitoring: ['#8b9ab0', '2 3'], router: ['#a3c2f0', '6 3'], 
 const $ = (id) => document.getElementById(id);
 const WINDOWS = [[30, '30 min'], [60, '1 h'], [480, '8 h'], [1440, '24 h']];
 
-function rad(n) { const r = 9 + 19 * Math.sqrt((n.conns || 0) / S.maxC); return n.panel ? n.panel + (r - 9) * (n.dense ? 0.42 : 0.25) : n.dense ? 5 + (r - 9) * 0.5 : n.m365 ? Math.max(14, Math.min(18, r)) : r; }
+function rad(n) { const r = 9 + 19 * Math.sqrt(Math.min(1, (n.conns || 0) / S.maxC)); return n.panel ? n.panel + (r - 9) * (n.dense ? 0.42 : 0.25) : n.dense ? 5 + (r - 9) * 0.5 : n.m365 ? Math.max(14, Math.min(18, r)) : r; }
 
 function savePos() {
   try { localStorage.setItem('aunox.layout.v8', JSON.stringify({ gpos: S.gpos, routed: S.gposR, rel: S.rel, core: S.core })); } catch (e) { /* optional */ }
@@ -559,7 +559,7 @@ function roomFor(ms, pad) {
 // Hosts under attack (or attacking), with something unusual, or new stand apart from the normal ones: on a ring
 // around them, or each state in a circle of its own. Normal hosts move closer together and give up their names.
 const STATES = [['a', '#ff5a5f', 'state.attack'], ['u', '#ffffff', 'state.unusual'], ['w', '#ffd84a', 'state.new'], ['n', '#2fbf71', 'state.normal']];
-const FEW = 20, MANY = 30;    // up to FEW normal hosts keep their names; more than MANY new ones at once are a discovery, not news
+const FEW = 40, MANY = 30;    // up to FEW normal hosts keep their names; more than MANY new ones at once are a discovery, not news
 function stateOf(n, news) { return n.att_out || n.att_in ? 'a' : n.unusual || n.finds ? 'u' : n.new && news ? 'w' : 'n'; }
 const nameW = (n) => Math.min(130, Math.max(2 * rad(n) + 24, short(n).length * 6.9 + 10));
 
@@ -660,16 +660,49 @@ function planPanels(g, ms) {
   p.hw = W / 2 + SP; p.hh = y / 2; p.R = Math.sqrt(p.hw * p.hh);
   return p;
 }
-// Panels: the hosts of the Internet stand in rows too, each column as wide as its longest name, and the
-// cloud is drawn round them; cloud services have rows of their own above.
+// Panels: a site with a few networks talks to dozens of addresses on the Internet, most of them of the same few
+// providers. Equal names, and addresses without a name in one /16, become one entry with a count. What deserves a look
+// of its own stays alone: attackers, the attacked, unusual, new, own services, addresses people sign in from.
+function shape(d) {
+  if (!inPanels()) return d;
+  const inet = new Set(d.groups.filter((g) => g.internet).map((g) => g.id)), by = {}, to = {}, v4 = /^\d+(\.\d+){3}$/;
+  d.nodes.forEach((n) => {
+    if (!inet.has(n.g) || n.m365 || n.agg || n.att_in || n.att_out || n.unusual || n.finds || n.new || n.svc || n.role || n.own || n.signs || n.ip === S.sel) return;
+    const l = label(n), k = v4.test(l) ? l.split('.').slice(0, 2).join('.') + '.x.x' : l;
+    (by[k] = by[k] || []).push(n);
+  });
+  const nodes = [];
+  Object.entries(by).forEach(([k, ms]) => {
+    if (ms.length < 2) return;
+    ms.sort((a, b) => b.bytes - a.bytes); const ip = 'many:' + k; ms.forEach((n) => { to[n.ip] = ip; });
+    const sum = (f) => ms.reduce((t, n) => t + (n[f] || 0), 0);
+    nodes.push(Object.assign({}, ms[0], { ip, name: k + ' ×' + ms.length, rdns: '', mac: '', many: ms, conns: sum('conns'), bytes: sum('bytes'), first_seen: 0 }));
+  });
+  if (!nodes.length) return d;
+  const edges = {};
+  d.edges.forEach((e) => {
+    const a = to[e.a] || e.a, b = to[e.b] || e.b, k = a + '|' + b;
+    if (a === e.a && b === e.b) { edges[k + '|'] = e; return; }
+    const x = edges[k];
+    if (!x) { edges[k] = Object.assign({}, e, { a, b, ports: Object.assign({}, e.ports), bytes: Object.assign({}, e.bytes), protos: Object.assign({}, e.protos) }); return; }
+    [['ports', e.ports], ['bytes', e.bytes]].forEach(([f, v]) => Object.entries(v).forEach(([p, c]) => { x[f][p] = (x[f][p] || 0) + c; }));
+    Object.entries(e.protos || {}).forEach(([p, v]) => { x.protos[p] = [...new Set((x.protos[p] || []).concat(v))]; });
+    x.age_min = Math.min(x.age_min, e.age_min); x.mon = x.mon && e.mon;
+  });
+  return Object.assign({}, d, { nodes: d.nodes.filter((n) => !to[n.ip]).concat(nodes), edges: Object.values(edges) });
+}
+// The hosts of the Internet stand in columns with their names beside them, and the cloud is drawn round them;
+// cloud services have rows of their own above.
+const ringOf = (n) => (n.att_out && n.lvl_out > 2 ? (n.lvl_out > 3 ? 13 : 8) : n.svc || n.role || n.many ? 5 : 1);      // what is drawn round the circle
 function planInternet(g, ms) {
   const ts = ms.filter((n) => n.m365).sort((a, b) => a.name.localeCompare(b.name)), list = ms.filter((n) => !n.m365);
   list.forEach((n) => { n.panel = 7; });
-  const c = cellsOf(g.id, list), big = Math.max(7, ...list.map(rad)), ch = 2 * big + 22, was = S.cols[g.id];
+  const c = cellsOf(g.id, list), big = Math.max(7, ...list.map((n) => rad(n) + ringOf(n))), was = S.cols[g.id];
+  const sizes = list.map((n) => rad(n) + ringOf(n)).concat(7, 7).sort((x, y) => y - x), ch = sizes[0] + sizes[1] + 7;      // one attacker with its rings does not space out all the rows
   const tw = Math.max(100, ...ts.map((n) => label(n).length * 6.7 + 16)), row = TEN_ROW + 6;
   const text = (n) => (n.agg ? NOX.t('graph.inet_other') : label(n)).length + (n.signers ? 5 : 0);
   const build = (cols) => {
-    const w = Array(cols).fill(0); list.forEach((n) => { const i = c.at[n.ip] % cols; w[i] = Math.max(w[i], 2 * rad(n) + 14, Math.ceil((text(n) * 6.5 + 14) / 10) * 10); });
+    const w = Array(cols).fill(0); list.forEach((n) => { const i = c.at[n.ip] % cols; w[i] = Math.max(w[i], Math.ceil((2 * big + text(n) * 6.7 + 22) / 10) * 10); });
     if (was && was.cols === cols) was.w.forEach((v, i) => { w[i] = Math.max(w[i], v); });      // columns do not get narrower again: everything beside them would move
     const W = Math.max(w.reduce((t, v) => t + v, 0), ts.length ? tw : 0), per = Math.max(1, Math.floor(W / tw)), top = Math.ceil(ts.length / per) * row, H = top + Math.ceil(c.n / cols) * ch;
     const hw = Math.max(110, W / 2 + 4), hh = Math.max(45, H / 2 + 8);
@@ -683,7 +716,7 @@ function planInternet(g, ms) {
 function placeInternet(g) {
   const p = g.net, cx = g.x - g.hw + p.hw, y0 = g.y - g.hh + p.hh - p.H / 2, x0 = cx - p.w.reduce((t, v) => t + v, 0) / 2;
   p.ts.forEach((n, i) => { const line = Math.floor(i / p.per), inRow = Math.min(p.per, p.ts.length - line * p.per); n.x = cx + (i % p.per - (inRow - 1) / 2) * p.tw; n.y = y0 + line * p.row + 16; });
-  p.list.forEach((n) => { const i = p.at[n.ip], col = i % p.cols; n.x = x0 + p.w.slice(0, col).reduce((t, v) => t + v, 0) + p.w[col] / 2; n.y = y0 + p.top + Math.floor(i / p.cols) * p.ch + p.big + 2; });
+  p.list.forEach((n) => { const i = p.at[n.ip], col = i % p.cols; n.col = col; n.x = x0 + p.w.slice(0, col).reduce((t, v) => t + v, 0) + p.big + 6; n.y = y0 + p.top + Math.floor(i / p.cols) * p.ch + p.big + 2; });
 }
 // the middle and the radius of the smallest circle round all of these
 function around(C) {
@@ -860,8 +893,8 @@ function stateZones(vis) {
 
 function prepare(full) {
   const d = S.data;
-  S.nodes = {}; d.nodes.forEach((n) => { S.nodes[n.ip] = n; });
-  S.maxC = Math.max(1, ...d.nodes.map((n) => n.conns || 0));
+  S.nodes = {}; d.nodes.forEach((n) => { S.nodes[n.ip] = n; n.col = null; });
+  S.maxC = Math.max(1, ...d.nodes.map((n) => (n.many ? 0 : n.conns || 0)));
   const G = d.groups.filter((g) => d.nodes.some((n) => n.g === g.id)).map((g) => Object.assign({}, g));
   G.forEach((g) => {
     const ms = d.nodes.filter((n) => n.g === g.id); ms.forEach((n) => { n.pub = !!g.internet; });
@@ -960,9 +993,9 @@ function matches() {
   const full = /^\d{1,3}(\.\d{1,3}){3}$/, out = new Map();   // address -> null, or the ports of the service that was found
   S.data.nodes.forEach((n) => {
     const svc = n.svc || [], own = svc.length && n.name.startsWith(svc[0]) ? '' : n.name;
-    const base = [n.ip, own, n.rdns, n.mac, n.runs_on, n.vm, (S.groups[n.g] || {}).label], hit = (list) => {
+    const base = [n.many ? '' : n.ip, own, n.rdns, n.mac, n.runs_on, n.vm, (S.groups[n.g] || {}).label].concat((n.many || []).flatMap((m) => [m.ip, m.rdns])), hit = (list) => {
       const text = list.filter(Boolean).join('\n').toLowerCase();
-      return alts.some((ws) => ws.every((w) => (full.test(w) ? n.ip === w : text.includes(w))));
+      return alts.some((ws) => ws.every((w) => (full.test(w) ? n.ip === w || (n.many || []).some((m) => m.ip === w) : text.includes(w))));
     };
     if (hit(base)) out.set(n.ip, null);
     else if (hit(base.concat(svc))) out.set(n.ip, n.svc_ports);   // found as a service: only that service's traffic
@@ -1004,7 +1037,8 @@ function render() {
   const rt = S.routed && routing();
   if (rt) out += routedLinks(E, rt, lit);
   else E.forEach((e) => {
-    const a = S.nodes[e.a], b = S.nodes[e.b];
+    let a = S.nodes[e.a], b = S.nodes[e.b];
+    if (a.g !== b.g && !(lit && lit(e)) && !loud(e)) { if (a.col) a = Object.assign({}, rim(S.groups[a.g], b), { g: a.g }); else if (b.col) b = Object.assign({}, rim(S.groups[b.g], a), { g: b.g }); }
     let cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
     if (a.g !== b.g && S.groups[a.g] && S.groups[b.g]) { const A = S.groups[a.g], B = S.groups[b.g]; cx = cx * 0.35 + (A.x + B.x) / 2 * 0.65; cy = cy * 0.35 + (A.y + B.y) / 2 * 0.65; }
     const lc = lit && lit(e);
@@ -1030,7 +1064,8 @@ function render() {
   }
   list.forEach((n) => {
     const r = rad(n), c = colors(n), dim = !picked(n) || (focus && focus !== n.ip && !neigh.has(n.ip));
-    out += n.agg ? `<g data-ip="${esc(n.ip)}" data-agg="1">` :
+    const plain = n.agg || n.many;       // no host page to open
+    out += plain ? `<g data-ip="${esc(n.ip)}" data-agg="1"${n.many ? ' data-many="1"' : ''}>` :
       `<a href="/host/${esc(n.ip)}" target="_blank" rel="noopener" aria-label="${esc(n.name + ', ' + n.ip + ': ' + NOX.t('graph.open_details'))}" data-ip="${esc(n.ip)}">`;
     const gid = n.agg ? '' : gradOf(c);
     const op = dim ? 0.3 : (focus || !found || found.has(n.ip) ? 1 : (near.has(n.ip) ? 0.5 : 0.2));
@@ -1047,10 +1082,12 @@ function render() {
     out += n.agg ? `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r.toFixed(1)}" fill="#1c2c47" stroke="#5a7ab0" stroke-width="1.5" stroke-dasharray="3 3"/>` :
       (n.hv != null ? `<rect x="${(n.x - Math.min(r, 9)).toFixed(1)}" y="${(n.y - Math.min(r, 9)).toFixed(1)}" width="${(2 * Math.min(r, 9)).toFixed(1)}" height="${(2 * Math.min(r, 9)).toFixed(1)}" rx="2.5" fill="url(#${gid})" stroke="${c.ring}" stroke-width="${c.w}"/>` :
         `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${r.toFixed(1)}" fill="url(#${gid})" stroke="${c.ring}" stroke-width="${c.w}"/>`);
+    if (n.many) out += `<circle cx="${n.x.toFixed(1)}" cy="${n.y.toFixed(1)}" r="${(r + 3).toFixed(1)}" fill="none" stroke="${c.ring}" stroke-opacity="0.6" stroke-width="1.2"/>`;
     out += levelMark(n, r);
     const named = (n.dense ? roomy.has(n.ip) || (!close && n.own && ownPer[n.g] <= 12) : !small) || n.agg || n.svc || n.ip === focus || neigh.has(n.ip) || n.ip === S.sel || (found && found.has(n.ip)) || ((n.att_out || n.att_in) && !(n.dense && inPanels())) || (!n.dense && r * scale > 9);
-    if (!named || (S.areaOf[n.ip] && S.groups[n.g] && S.groups[n.g].hw)) { out += `</g>${n.agg ? '</g>' : '</a>'}`; return; }
-    out += `<text x="${n.x.toFixed(1)}" y="${(n.y + r + (n.att_out && n.lvl_out > 2 ? 28 : n.dense && close ? 14 / scale : 15)).toFixed(1)}" text-anchor="middle" font-size="${n.dense && close ? (13 / scale).toFixed(2) : 12}" font-weight="500" fill="${n.agg ? '#a3c2f0' : '#d8e1ec'}" stroke="#0b111a" stroke-width="${n.dense && close ? (3 / scale).toFixed(2) : 3.5}" paint-order="stroke">${esc(n.agg && n.ip === '0.0.0.0' ? NOX.t('graph.inet_other') : (n.ip === focus || n.ip === S.sel ? label(n) : short(n)) + (n.signers > 1 && !n.m365 ? ' · ' + NOX.t('graph.users_n', { n: NOX.num(n.signers) }) : ''))}</text></g>${n.agg ? '</g>' : '</a>'}`;
+    if (!named || (S.areaOf[n.ip] && S.groups[n.g] && S.groups[n.g].hw)) { out += `</g>${plain ? '</g>' : '</a>'}`; return; }
+    const side = n.col != null;      // in the cloud of Panels the name stands beside the circle
+    out += `<text x="${(side ? n.x + r + ringOf(n) + 4 : n.x).toFixed(1)}" y="${(side ? n.y + 4 : n.y + r + (n.att_out && n.lvl_out > 2 ? 28 : n.dense && close ? 14 / scale : 15)).toFixed(1)}" text-anchor="${side ? 'start' : 'middle'}" font-size="${n.dense && close ? (13 / scale).toFixed(2) : 12}" font-weight="500" fill="${n.agg ? '#a3c2f0' : '#d8e1ec'}" stroke="#0b111a" stroke-width="${n.dense && close ? (3 / scale).toFixed(2) : 3.5}" paint-order="stroke">${esc(n.agg && n.ip === '0.0.0.0' ? NOX.t('graph.inet_other') : (n.ip === focus || n.ip === S.sel ? label(n) : short(n)) + (n.signers > 1 && !n.m365 ? ' · ' + NOX.t('graph.users_n', { n: NOX.num(n.signers) }) : ''))}</text></g>${plain ? '</g>' : '</a>'}`;
   });
   out += zones[1];
   Object.values(S.groups).forEach((c) => {
@@ -1091,6 +1128,9 @@ function cloudPath(c) {
   return `M${P(-1.2, 1)} L${P(1.2, 1)} A${A(0.6)} ${P(1.35, 0)} A${A(0.9)} ${P(0.4, -1.05)} A${A(0.85)} ${P(-0.9, -0.7)} A${A(0.9)} ${P(-1.2, 1)} Z`;
 }
 
+// In the cloud a line to the second column and beyond would run across the names before it. It ends at the edge of the
+// cloud until you point at one of its ends; attacks and unusual traffic are always drawn to the end.
+const loud = (e) => e.attack > 0 || (e.unusual || []).length > 0;
 // one link: a band of colours (one per kind of traffic), red dashes for attacks, amber dots for new behaviour
 function link(a, b, c, byCat, attack, lvl, unusual, touch, focus, age) {
   let out = '';
@@ -1134,7 +1174,7 @@ function routedLinks(E, rt, lit) {
     return m;
   };
   const seg = (key, p1, p2, e, lc, r, gw, r2) => {
-    const s = segs[key] || (segs[key] = { p1, p2, r, r2, gw, cats: {}, attack: 0, lvl: 0, unusual: false, age: 1e9, lit: null });
+    const s = segs[key] || (segs[key] = { p1, p2, r, r2, gw, far: key[0] === 's' && p1.col > 0, cats: {}, attack: 0, lvl: 0, unusual: false, age: 1e9, lit: null });
     Object.entries(edgeCats(e)).forEach(([k, v]) => { s.cats[k] = (s.cats[k] || 0) + v; });
     s.attack += e.attack; s.lvl = Math.max(s.lvl, e.lvl || 0); s.unusual = s.unusual || (e.unusual || []).length > 0; s.age = Math.min(s.age, e.age_min);
     if (lc) {      // the part of this line's traffic that stands out
@@ -1172,6 +1212,7 @@ function routedLinks(E, rt, lit) {
     const u = unknown[key], bend = u && { x: 2 * u.x - (s.p1.x + s.p2.x) / 2, y: 2 * u.y - (s.p1.y + s.p2.y) / 2 };   // the curve passes through u
     const l = hr ? (s.r === hr || s.r2 === hr ? s : null) : s.lit;
     if (l) { on.add(s.r); if (s.r2) on.add(s.r2); gwOn.add(s.gw); }
+    if (s.far && !l && !s.attack && !s.unusual) return;
     out += link(s.p1, s.p2, bend || null, (l || s).cats, (l || s).attack, (l || s).lvl, (l || s).unusual, !!l, any, s.age);
   });
   const dim = (lit) => (lit ? 1 : (any ? 0.15 : 0.4));
@@ -1263,12 +1304,15 @@ async function openRouterMenu(rid, x, y) {
   $('menuModel').focus();
 }
 
+// Somebody administers a machine for the first time (SSH, RDP, WinBox ...): of all unusual things the one to look at first.
+const adminText = (x) => `${x.src_name} → ${x.dst_name} · ${NOX.port(x.port, ['TCP'])}`;
 // right click on "Unusual": everything unusual in all networks is normal. It cannot be undone, so it asks once more.
 function openUnusualMenu() {
-  const esc = NOX.esc, t = NOX.t, m = $('menu'), n = (S.data.baseline || {}).new || 0, finds = S.data.nodes.filter((x) => x.finds && !x.agg).map((x) => x.ip), until = S.data.now;
+  const esc = NOX.esc, t = NOX.t, m = $('menu'), n = (S.data.baseline || {}).new || 0, finds = S.data.nodes.filter((x) => x.finds && !x.agg).map((x) => x.ip), until = S.data.now, admin = S.data.admin || [];
   const nets = new Set(S.data.nodes.filter((x) => x.unusual || x.finds).map((x) => x.g)).size, count = t('menu.everything_count', { n, f: finds.length, g: nets });
   S.menu = 'unusual'; $('tip').hidden = true;
   m.innerHTML = `<div class="mh">${esc(t('graph.unusual'))}<small>${esc(count)}</small></div>` +
+    (admin.length ? `<div class="mt">${esc(t('graph.admin'))}</div>` + admin.slice(0, 8).map((x) => `<a class="mi" href="/host/${encodeURIComponent(x.dst)}#learn">${esc(adminText(x))}<small>${esc(NOX.ago(S.data.now - x.last))}</small></a>`).join('') + (admin.length > 8 ? `<div class="mi"><small>+${admin.length - 8}</small></div>` : '') : '') +
     (n || finds.length ? `<div class="mi" data-act="everything">${esc(t('menu.everything_normal'))}<small>${esc(t('menu.everything_hint'))}</small></div>` : `<div class="mi">${esc(t('graph.no_unusual'))}</div>`);
   m.hidden = false;
   const rc = $('canvas').getBoundingClientRect(), b = $('onlyNew').getBoundingClientRect();
@@ -1384,7 +1428,7 @@ function renderTip() {
   const first = ago == null ? '—' : (n.new ? NOX.t('graph.new_ago', { n: ago }) : NOX.ago(ago * 60));
   const links = S.data.edges.filter((e) => e.a === n.ip || e.b === n.ip).length;
   const bytes = n.bytes;
-  tip.innerHTML = `<div class="n">${esc(label(n))}</div><div class="ip">${esc(n.m365 ? NOX.t('graph.m365') : n.ip)}</div>` +
+  tip.innerHTML = `<div class="n">${esc(label(n))}</div><div class="ip">${esc(n.m365 ? NOX.t('graph.m365') : n.many ? NOX.t('graph.many_text', { n: n.many.length, b: NOX.bytes(n.bytes) }) : n.ip)}</div>` +
     (n.rdns ? `<div class="mono" style="font-size:11px;color:#a3c2f0;word-break:break-all">${esc(n.rdns)}</div>` : '') + `<div class="muted" style="margin-bottom:6px">${esc(groupLabel(n.g))}</div>` +
     `<div>${esc(NOX.t('graph.first_seen'))}: <b style="color:${n.new ? '#ffd84a' : '#f3f6fa'}">${esc(first)}</b>${n.via ? ' · ' + esc(NOX.t('graph.source')) + ': ' + esc(viaLabel(n.via)) : ''}</div>` +
     (n.svc ? `<div style="color:${SVC}">${esc(NOX.t(n.svc.length > 1 ? 'graph.svc_shared' : 'graph.svc'))}: ${esc(n.svc.join(', '))}</div>` : '') +
@@ -1399,9 +1443,11 @@ function renderTip() {
     (ports ? `<div>${esc(NOX.t('graph.ports'))}: <span class="mono">${esc(ports)}</span></div>` : '') +
     (n.finds ? `<div style="color:#fff">${esc(NOX.t(n.finds === 1 ? 'find.one' : 'find.many', { n: n.finds }))}: ${esc(NOX.t('find.' + n.find.type))}<br><span class="mono" style="font-size:11px;overflow-wrap:anywhere">${esc((n.find.sample || n.find.text).slice(0, 140))}</span></div>` : '') +
     (n.unusual ? `<div style="color:${NEWB}">${esc(NOX.t('graph.unusual_ports'))}: <span class="mono">${esc(unusualPorts(n.ip).map((p) => NOX.port(p, protosOf(n.ip, p))).join(', '))}</span></div>` : '') +
+    adminOf(n.ip) +
     (n.att_out ? `<div style="color:${LEVEL_RIM[n.lvl_out || 2]}"><b>${esc(NOX.t('level.' + (n.lvl_out || 2)))}</b> · ${esc(NOX.t('graph.attacking', { n: NOX.num(n.att_out) }))}${n.att_none ? '<br>' + esc(NOX.t('graph.att_none', { n: NOX.num(n.att_none), t: NOX.num(n.att_t) })) : ''}${n.why ? '<br>' + esc(NOX.t('why.' + n.why)) : ''}</div>` : '') +
     (n.att_in ? `<div class="bad">${esc(NOX.t('graph.attacked_n', { n: NOX.num(n.att_in) }))}</div>` : '') +
-    `<div class="muted" style="margin-top:6px">${esc(NOX.t(n.agg ? 'graph.agg_hint' : 'graph.click_hint'))}</div>`;
+    (n.many ? n.many.slice(0, 6).map((m) => `<div class="mono" style="font-size:11px">${esc(m.ip)} · ${NOX.bytes(m.bytes)}</div>`).join('') : '') +
+    `<div class="muted" style="margin-top:6px">${esc(NOX.t(n.many ? 'graph.many_hint' : n.agg ? 'graph.agg_hint' : 'graph.click_hint'))}</div>`;
   // beside the circle, never over it: the node's real place on screen (the picture is scaled into the window)
   tip.hidden = false;
   const svg = $('svg'), ctm = svg.getScreenCTM(), cv = $('canvas').getBoundingClientRect();
@@ -1417,6 +1463,10 @@ function renderTip() {
   tip.style.left = left + 'px'; tip.style.top = top + 'px';
 }
 
+function adminOf(ip) {
+  const l = (S.data.admin || []).filter((x) => x.src === ip || x.dst === ip);
+  return l.length ? `<div style="color:#fff"><b>${NOX.esc(NOX.t('graph.admin'))}</b>: ${l.slice(0, 4).map((x) => NOX.esc(adminText(x))).join('<br>')}${l.length > 4 ? ' +' + (l.length - 4) : ''}</div>` : '';
+}
 function unusualPorts(ip) {
   const ps = new Set(); S.data.edges.forEach((e) => { if (e.a === ip || e.b === ip) (e.unusual || []).forEach((p) => ps.add(p)); });
   return [...ps].sort((a, b) => a - b).slice(0, 8);
@@ -1433,7 +1483,10 @@ function portsOf(ip) {
 function renderSide() {
   const esc = NOX.esc, d = S.data;
   const sel = S.sel && S.nodes[S.sel];
-  if (sel) {
+  if (sel && sel.many) {
+    $('selected').innerHTML = `<div style="font-size:18px;font-weight:600;color:#eef3f8;overflow-wrap:anywhere">${esc(sel.name)}</div><div class="muted" style="font-size:13px;margin:4px 0 8px">${esc(NOX.t('graph.many_text', { n: sel.many.length, b: NOX.bytes(sel.bytes) }))}</div>` +
+      `<div style="max-height:320px;overflow-y:auto">` + sel.many.map((m) => `<a class="vrow" href="/host/${esc(m.ip)}" target="_blank" rel="noopener" title="${esc(m.rdns || '')}"><span class="mono">${esc(m.ip)}</span><span>${NOX.bytes(m.bytes)}</span></a>`).join('') + '</div>';
+  } else if (sel) {
     const links = d.edges.filter((e) => e.a === sel.ip || e.b === sel.ip).length;
     $('selected').innerHTML = `<div style="font-size:18px;font-weight:600;color:#eef3f8">${esc(sel.name)}</div>` +
       `<div class="mono muted" style="font-size:13px;margin:4px 0 8px">${esc(NOX.addr(sel.ip))} · ${esc(groupLabel(sel.g))}</div>` +
@@ -1496,7 +1549,7 @@ function renderFilters() {
   const bl = d.baseline || {}, on = $('onlyNew');
   on.hidden = !bl.enabled || !!bl.learning;        // while learning, the status box says so instead
   $('learn').hidden = !bl.learning; $('learn').textContent = bl.learning ? NOX.t('graph.learning', { n: bl.days_left }) : ''; $('learn').title = bl.learning ? NOX.t('graph.learning_hint', { n: bl.days_left }) : '';
-  on.textContent = bl.new ? NOX.t('graph.unusual_n', { n: bl.new }) : NOX.t('graph.unusual'); on.title = NOX.t('graph.unusual_hint');
+  on.textContent = bl.new ? NOX.t('graph.unusual_n', { n: bl.new }) : NOX.t('graph.unusual'); on.title = NOX.t('graph.unusual_hint') + ((d.admin || []).length ? '\n' + NOX.t('graph.admin') + ': ' + d.admin.slice(0, 5).map(adminText).join('; ') : '');
   if (on.hidden) S.onlyNew = false;
   on.classList.toggle('on', S.onlyNew);
   const rb = $('routed'), hasR = !!routing();
@@ -1522,7 +1575,7 @@ function tidyUp() {
 }
 function apply(full) {
   if (!S.next) return;
-  S.data = S.next; S.next = null;
+  S.raw = S.next; S.data = shape(S.raw); S.next = null;
   prepare(!!full); tidyUp();
   renderFilters(); render();
   $('clock').textContent = NOX.t('graph.updated', { t: NOX.clock(S.data.now) });
@@ -1725,6 +1778,7 @@ function bind() {
   $('svg').addEventListener('click', (ev) => {
     const a = ev.target.closest('a[data-ip]');
     if (a) { S.sel = a.dataset.ip; renderSide(); }   // the link itself opens the host page in a new tab
+    const m = ev.target.closest('[data-many]'); if (m) { S.sel = m.dataset.ip; render(); }
   });
   $('svg').addEventListener('mouseover', (ev) => {
     const a = ev.target.closest('[data-ip]'), rr = ev.target.closest('[data-router]');
@@ -1758,7 +1812,7 @@ function bind() {
   document.addEventListener('keydown', (ev) => { if (ev.key === '/' && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) { ev.preventDefault(); find.focus(); } });
   $('groups').onchange = () => pickGroup($('groups').value);
   $('inet').onchange = () => { S.inet = $('inet').value; try { localStorage.setItem('aunox.inet', S.inet); } catch (e) { /* optional */ } fresh(); load(true); };
-  $('byState').onchange = () => { S.by = $('byState').value; try { localStorage.setItem('aunox.bystate', S.by); } catch (e) { /* optional */ } fresh(); prepare(true); renderFilters(); render(); };
+  $('byState').onchange = () => { S.by = $('byState').value; try { localStorage.setItem('aunox.bystate', S.by); } catch (e) { /* optional */ } if (S.raw) S.data = shape(S.raw); fresh(); prepare(true); renderFilters(); render(); };
   $('showMon').onclick = () => { S.showMon = !S.showMon; try { localStorage.setItem('aunox.mon', S.showMon ? '1' : ''); } catch (e) { /* optional */ } renderFilters(); render(); };
   $('onlyAtt').onclick = () => { S.onlyAtt = !S.onlyAtt; renderFilters(); render(); };
   $('onlyNew').oncontextmenu = (ev) => { ev.preventDefault(); if (S.data) openUnusualMenu(); };

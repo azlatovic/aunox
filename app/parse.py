@@ -9,6 +9,7 @@ Events come from any Graylog that runs the aunox events content pack
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 
 import ipaddress
 import json
@@ -185,22 +186,30 @@ WIN_REASONS = {"0xc0000064": "no such user", "0xc000006a": "wrong password", "0x
 WIN_TYPES = {"2": "Windows console", "3": "Windows network", "7": "Windows unlock", "8": "Windows network", "10": "Windows RDP"}
 
 
-def windows_login(msg: dict) -> Event | None:
-    """Windows Security log: 4625 failed, 4771 failed at the domain controller (Kerberos), 4624 successful."""
-    code = ""
+def _win_code(msg: dict) -> str:
     for k in ("winlogbeat_event_code", "winlogbeat_winlog_event_id", "event_code", "EventID"):
         code = str(field(msg, k, "") or "")
         if code:
-            break
+            return code
+    return ""
+
+
+def _win_data(msg: dict, name: str) -> str:
+    for p in WIN_PREFIXES:
+        v = field(msg, p + name)
+        if v not in (None, ""):
+            return str(v).strip()
+    return ""
+
+
+def windows_login(msg: dict) -> Event | None:
+    """Windows Security log: 4625 failed, 4771 failed at the domain controller (Kerberos), 4624 successful."""
+    code = _win_code(msg)
     if code not in ("4625", "4771", "4624"):
         return None
 
     def data(name: str) -> str:
-        for p in WIN_PREFIXES:
-            v = field(msg, p + name)
-            if v not in (None, ""):
-                return str(v).strip()
-        return ""
+        return _win_data(msg, name)
     user = data("TargetUserName")
     if user in ("-", "ANONYMOUS LOGON"):
         user = ""
@@ -216,7 +225,106 @@ def windows_login(msg: dict) -> Event | None:
         status = data("Status").lower()
     return Event(kind="login", src=src, ok=code == "4624", user=user.lower()[:64],
                  method="Windows Kerberos" if code == "4771" else WIN_TYPES.get(data("LogonType"), "Windows"),
-                 name=str(msg.get("host") or "")[:64], extra={"system": "windows", "reason": WIN_REASONS.get(status, "")})
+                 name=str(msg.get("host") or "")[:64], extra={"system": "windows", "reason": WIN_REASONS.get(status, ""), "at": _event_time(msg)})
+
+
+SQL_CLIENT = re.compile(r"\[[^\[\]:]{1,20}: ?([0-9A-Fa-f.:]+)\]\s*$")           # [CLIENT: 192.0.2.7], also <local machine>, <named pipe>
+SQL_USER = re.compile(r"^[^']*'([^']*)'")
+SQL_REASONS = (("could not find a login", "no such user"), ("password did not match", "wrong password"), ("password for the login", "wrong password"),
+               ("disabled", "account disabled"), ("authentication only", "SQL logins are switched off"), ("locked out", "account locked"),
+               ("access validation failed", "no access to this server"))
+
+
+def mssql_login(msg: dict) -> Event | None:
+    """Microsoft SQL Server, Windows Application log: 18456 failed, 18453 and 18454 successful (off by default)."""
+    code = _win_code(msg)
+    if code not in ("18456", "18453", "18454"):
+        return None
+    app = next((v for v in (str(field(msg, k, "") or "") for k in ("winlogbeat_winlog_provider_name", "winlogbeat_event_provider",
+                                                                   "winlog_provider_name", "SourceName")) if v), "")
+    if not app.upper().startswith("MSSQL"):
+        return None
+    text = str(msg.get("message") or msg.get("short_message") or "")
+    m = SQL_CLIENT.search(_win_data(msg, "param3")) or SQL_CLIENT.search(text)
+    src = _ip(m[1]) if m else ""
+    if src and ipaddress.ip_address(src).is_loopback:
+        src = ""
+    u = SQL_USER.match(text)
+    why = (_win_data(msg, "param2") or text).lower()
+    reason, ok = next((r for words, r in SQL_REASONS if words in why), ""), code != "18456"
+    if not ok and "failed to open" in why:          # the password was right, the database is missing or closed to this user
+        reason, ok = "database not available", None
+    instance = app.partition("$")[2]
+    return Event(kind="login", src=src, target=_ip(field(msg, "aunox_from")), ok=ok, user=(_win_data(msg, "param1") or (u[1] if u else "")).lower()[:64],
+                 method="MSSQL", name=str(msg.get("host") or "")[:64],
+                 extra={"system": "mssql", "at": _event_time(msg), "reason": ", ".join(x for x in (reason, f"instance {instance[:32]}" if instance else "") if x)})
+
+
+def _at(text: str) -> int:
+    """Seconds since 1970 of a time without a zone, taken as UTC; 0 if it is none."""
+    try:
+        return int(datetime.fromisoformat(text).replace(tzinfo=timezone.utc).timestamp())
+    except ValueError:
+        return 0
+
+
+# the fields IIS writes unless somebody chose others; X-Forwarded-For comes last if it was added
+IIS_LINE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (\S+) [A-Z]+ (\S+) \S+ (\d+) (\S+) (\S+) \S+ \S+ 401 1 (\d+) \d+(?: (\S.*))?$")
+IIS_REASONS = {"1326": "wrong user or password", "1327": "account restriction", "1328": "outside the allowed hours", "1329": "not allowed from there",
+               "1330": "password expired", "1331": "account disabled", "1793": "account expired", "1907": "password must be changed", "1909": "account locked"}
+
+
+PROXY_NETS = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "fc00::/7", "::1/128")]
+
+
+def iis_login(msg: dict) -> Event | None:
+    """Microsoft IIS, W3C log through Filebeat: Windows and Basic authentication that failed. A 401 with another reason
+    is an ordinary step of signing in with Windows."""
+    if str(field(msg, "filebeat_aunox_app", "") or "") != "iis":
+        return None
+    m = IIS_LINE.match(str(msg.get("message") or msg.get("short_message") or "").strip())
+    if not m or m[7] not in IIS_REASONS:
+        return None
+    src = _ip(m[6])
+    if m[8] and src and any(ipaddress.ip_address(src) in n for n in PROXY_NETS):      # only a proxy of ours is believed, and it adds its own word last
+        src = _ip(re.split(r"[,+\s]+", m[8].strip(" ,+\"-"))[-1]) or src
+    user = "" if m[5] == "-" else m[5]
+    return Event(kind="login", src="" if src and ipaddress.ip_address(src).is_loopback else src, target=_ip(m[2]) or _ip(field(msg, "aunox_from")), ok=False,
+                 user=user.lower()[:64], method="IIS", name=str(msg.get("host") or "")[:64],
+                 extra={"system": "iis", "reason": f"{IIS_REASONS[m[7]]}, {m[3][:60]}", "at": _at(m[1])})
+
+
+PG_FAIL = re.compile(r"FATAL:\s+(?:(\w+) authentication failed for user \"([^\"]*)\"|no pg_hba\.conf entry for (?:replication connection from )?host \"([^\"]*)\", user \"([^\"]*)\"|role \"([^\"]*)\" does not exist)")
+PG_FROM = re.compile(r"(?<![\w.:])(\d{1,3}(?:\.\d{1,3}){3}|[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7})(?=\(\d+\)|[\s,;\]|]|$)")
+
+
+def postgresql_login(msg: dict) -> Event | None:
+    """PostgreSQL, its log file through Filebeat or syslog. The address is there only if log_line_prefix has %h or %r."""
+    if str(field(msg, "filebeat_aunox_app", "") or "") != "postgresql" and not str(field(msg, "application_name", "") or "").lower().startswith("postgres"):
+        return None
+    text = str(msg.get("message") or msg.get("short_message") or "")
+    m = PG_FAIL.search(text)
+    if not m:
+        return None
+    src = _ip(m[3]) if m[3] else next((ip for ip in map(_ip, reversed(PG_FROM.findall(text[:m.start()]))) if ip), "")
+    if src and ipaddress.ip_address(src).is_loopback:
+        src = ""
+    reason = "not allowed by pg_hba.conf" if m[3] is not None else "no such user" if m[5] is not None else ("wrong user or password" if m[1] in ("password", "scram") else m[1])
+    return Event(kind="login", src=src, target=_ip(field(msg, "aunox_from")), ok=False, user=(m[2] or m[4] or m[5] or "").lower()[:64],
+                 method="PostgreSQL", name=str(msg.get("host") or "")[:64], extra={"system": "postgresql", "reason": reason})
+
+
+def _event_time(msg: dict) -> int:
+    """When it happened, for logs that are read from a store and may be old. Winlogbeat gives the exact time."""
+    t = msg.get("timestamp")
+    try:
+        return int(float(t))
+    except (TypeError, ValueError):
+        pass
+    try:
+        return int(datetime.fromisoformat(str(t).replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return 0
 
 
 NC_LOGIN = re.compile(r'^Login (successful|failed): "?([^"]*)')
@@ -244,7 +352,7 @@ def nextcloud_login(msg: dict) -> Event | None:
 def event_from_message(msg: dict) -> Event | None:
     kind = str(field(msg, "graph_kind", "") or "").lower()
     if not kind:
-        return windows_login(msg) or nextcloud_login(msg)
+        return windows_login(msg) or mssql_login(msg) or iis_login(msg) or postgresql_login(msg) or nextcloud_login(msg)
     if kind == "dhcp":
         ip = _ip(field(msg, "graph_ip"))
         if not ip:
