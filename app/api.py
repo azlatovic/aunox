@@ -375,6 +375,7 @@ def create_app(state) -> FastAPI:
     async def get_settings():
         s = state.settings
         return {"site": s["site"]["name"], "lang": s["ui"]["lang"], "networks": s["networks"], "hosts": s["hosts"],
+                "web": {"login_paths": s["web"]["login_paths"], "proposals": state.engine.web.proposals(), "clear": sorted(state.engine.web.clear)},
                 "detector": {**state.engine.findings.status(), "beside": bool(getattr(getattr(state, "vector", None), "detector", ""))}, "log_sources": s.data.get("log_sources") or {},
                 "tenants": state.engine.m365.view(), "sites": s.sites(),
                 "outputs": {**s["outputs"], "graylog": {k: v for k, v in s["outputs"]["graylog"].items() if k != "key"}},      # the key stays here
@@ -500,6 +501,17 @@ def create_app(state) -> FastAPI:
     async def start_update():
         if why := updates.ask():
             raise HTTPException(409, why)
+        return {"ok": True}
+
+    @app.post("/api/settings/web")
+    async def set_web(request: Request):
+        """Pages of web applications that take logins."""
+        body = await request.json()
+        out = list(dict.fromkeys(str(p).strip()[:200] for p in (body.get("login_paths") or []) if str(p).strip()))
+        if len(out) > 300 or any(not re.fullmatch(r"/[^\s*]*\*?", p) or p == "/*" for p in out):
+            raise HTTPException(400, "each line is a page that begins with /, for example /account/login")
+        state.settings.data["web"]["login_paths"] = out
+        state.settings.save()
         return {"ok": True}
 
     @app.post("/api/settings/updates")

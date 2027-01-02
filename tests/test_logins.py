@@ -1,7 +1,11 @@
 import json
+import time
 
+from app import mitre
+from app.ingest import handle_event, render_vector_config
 from app.outputs import Outputs
 from app.parse import event_from_message
+from app.web import request
 from test_core import env  # noqa: F401 (fixture)
 
 P = "_winlogbeat_winlog_event_data_"
@@ -174,3 +178,119 @@ def test_the_pack_with_the_applications():
         assert c["output.logstash"]["hosts"] == ["X:5044"] and ("winlogbeat" in c) != ("filebeat.inputs" in c)
         for pat in (c.get("filebeat.inputs") or [{}])[0].get("include_lines", []):
             re.compile(pat)
+
+
+# ---- web pages on IIS
+T = 1_798_880_000
+BOT, OFFICE, WEB = "203.0.113.66", "198.51.100.7", "10.20.1.31"
+
+
+def line(at, method, path, status, src=BOT, sub=0, win=0):
+    t = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(at))
+    return {"host": "WEB1", "_filebeat_aunox_app": "iis", "_aunox_from": "10.20.9.31",
+            "message": f"{t} {WEB} {method} {path} - 443 - {src} Mozilla/5.0+(Windows+NT+10.0) https://x.example/ {status} {sub} {win} 812 640 15"}
+
+
+def rules(eng, now):
+    eng.run_rules(now)
+    return {(a["rule"], a["src"]): a for a in eng.alarms_view(0, now=now)}
+
+
+def test_the_collector_takes_the_right_lines():
+    import re
+    from pathlib import Path
+
+    import yaml
+    text = (Path(__file__).parent.parent / "graylog/sidecar/aunox-iis.yml").read_text()
+    want = yaml.safe_load(re.sub(r"\$\{[^}]*\}", "X", text))["filebeat.inputs"][0]["include_lines"]
+    taken = lambda *a, **k: any(re.search(w, line(T, *a, **k)["message"]) for w in want)      # noqa: E731
+    for a in (("POST", "/Prijava/LogIn", 200), ("POST", "/api/v1/auth/login", 401), ("GET", "/wp-admin/x.php", 404), ("POST", "/xmlrpc.php", 404)):
+        assert taken(*a), a
+    assert taken("GET", "/", 401, sub=1, win=1326)
+    for a in (("GET", "/Prijava/LogIn", 200), ("POST", "/cart", 200), ("GET", "/", 200), ("GET", "/", 401)):
+        assert not taken(*a), a
+
+
+def test_a_line_of_iis():
+    assert request(line(T, "POST", "/Account/Login", 200)) == (T, WEB, "POST", "/Account/Login", BOT, 200)
+    short = {"_filebeat_aunox_app": "iis", "message": f"2026-12-30 09:01:02 {WEB} GET /a - 443 - ::1 - - 404 0 2 15"}
+    assert request(short) is None and request({"message": line(T, "GET", "/", 200)["message"]}) is None
+
+
+def test_a_page_that_answers_401(env):
+    s, st, eng = env
+    for i in range(3):
+        handle_event(eng, line(T + i, "POST", "/api/auth/login", 401), T + 60)
+    a = rules(eng, T + 61)[("failed_logins", BOT)]
+    assert a["level"] == 2 and a["count"] == 3 and a["targets"] == {WEB: 3} and not a["detail"].get("why")
+    handle_event(eng, line(T + 5, "POST", "/API/auth/login", 200), T + 62)        # three times wrong, then right: a person
+    assert rules(eng, T + 63)[("failed_logins", BOT)]["level"] == 2
+    for i in range(6):
+        handle_event(eng, line(T + 10 + i, "POST", "/api/auth/login", 401), T + 70 + i)
+    rules(eng, T + 77)
+    handle_event(eng, line(T + 20, "POST", "/api/auth/login", 200), T + 80)       # nine times wrong, then right
+    a = rules(eng, T + 81)[("failed_logins", BOT)]
+    assert (a["level"], a["detail"]["why"]) == (4, "guessed")
+    # an ordinary day: nobody is noted down, and such a page is never counted by attempts
+    for i in range(30):
+        handle_event(eng, line(T + i, "POST", "/api/auth/login", 200, OFFICE), T + 90)
+    assert not [k for k in rules(eng, T + 91) if k[1] == OFFICE] and not [e for e in st.events_for(OFFICE, 0) if e["kind"] != "restart"]
+    handle_event(eng, line(T - 9000, "POST", "/api/auth/login", 401, "203.0.113.67"), T + 90)      # long over
+    assert not [e for e in st.events_for("203.0.113.67", 0) if e["kind"] != "restart"]
+
+
+def test_a_form_that_always_answers_200(env):
+    s, st, eng = env
+    s.data["web"]["login_paths"] = ["/Prijava/*"]
+    for i in range(9):
+        handle_event(eng, line(T, "POST", "/prijava/login", 200), T + 30)            # all in one second
+    assert not rules(eng, T + 31)
+    handle_event(eng, line(T + 200, "POST", "/Prijava/LogIn", 302), T + 230)
+    a = rules(eng, T + 231)[("web_logins", BOT)]
+    assert a["level"] == 2 and a["count"] == 10 and a["detail"]["paths"] == ["/prijava/login", "/Prijava/LogIn"]
+    assert [m["id"] for m in a["mitre"]] == ["T1110"]
+    handle_event(eng, line(T + 201, "POST", "/prijava/login", 200), T + 235)
+    assert rules(eng, T + 236)[("web_logins", BOT)]["count"] == 11                   # only what is new is added
+    assert rules(eng, T + 240)[("web_logins", BOT)]["count"] == 11
+    for i in range(12):
+        handle_event(eng, line(T + i * 60, "POST", "/prijava/login", 200, OFFICE), T + 800)      # an office, over 11 minutes
+    assert ("web_logins", OFFICE) not in rules(eng, T + 801)
+
+
+def test_looking_for_pages(env):
+    s, st, eng = env
+    for i in range(40):
+        handle_event(eng, line(T, "GET", f"/img/{i}.png", 404, OFFICE), T + 5)       # a page that lost its pictures
+        handle_event(eng, line(T, "GET", "/old", 404, OFFICE), T + 5)
+    for i in range(20):
+        handle_event(eng, line(T + i, "GET", f"/backup{i}.zip", 404), T + 30)
+    a = rules(eng, T + 31)
+    assert list(a) == [("web_scan", BOT)] and a[("web_scan", BOT)]["level"] == 1 and len(a[("web_scan", BOT)]["detail"]["paths"]) == 8
+    assert mitre.ids("web_scan", False) == ["T1595.003"] and mitre.ids("web_scan", True) == ["T1046"]
+    for i in range(3):
+        handle_event(eng, line(T + 40, "POST", "/login", 401), T + 50)
+    assert max(x["level"] for x in rules(eng, T + 51).values()) == 2                 # from the Internet both are daily bread
+
+    class Names:
+        cache: dict = {}
+        def want(self, ip, w): pass
+        def name(self, ip): return "crawl-1.googlebot.com"
+    eng.rdns = Names()
+    for i in range(30):
+        handle_event(eng, line(T + 60, "GET", f"/shop/{i}", 404, "203.0.113.70"), T + 70)
+    assert ("web_scan", "203.0.113.70") not in rules(eng, T + 71)
+
+
+def test_proposals_and_vector(env):
+    s, st, eng = env
+    for _ in range(3):
+        handle_event(eng, line(T, "POST", "/Prijava/LogIn", 200), T + 1)
+    handle_event(eng, line(T, "GET", "/Prijava/LogIn", 200), T + 1)
+    assert eng.web.proposals() == [{"path": "/prijava/login", "count": 3}]
+    s.data["web"]["login_paths"].append("/Prijava/LogIn")
+    assert eng.web.proposals() == []
+    text = render_vector_config(s, 8090, "detector:12210")
+    assert '" POST "' in text and '" 404 "' in text and text.count('filebeat_aunox_app == "iis"') == 2
+    # Windows authentication is read as before, and not twice
+    handle_event(eng, line(T, "POST", "/login", 401, sub=1, win=1326), T + 1)
+    assert len([e for e in st.events_for(WEB, 0) if e["kind"] == "login_fail"]) == 1

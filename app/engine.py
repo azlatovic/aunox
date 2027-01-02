@@ -17,6 +17,7 @@ from .m365 import M365, PORT as SIGN_INS, is_node
 from .regular import Regular
 from .related import Related
 from .store import INTERNET_OTHER, Store
+from .web import RULES as WEB_RULES, Web
 
 RULE_TITLES = {
     "failed_logins": "Failed logins",
@@ -24,11 +25,13 @@ RULE_TITLES = {
     "account_attack": "Account attacked from many addresses",
     "vertical_scan": "Vertical port scan",
     "horizontal_scan": "Horizontal scan",
+    "web_logins": "Many logins sent to a web form",
+    "web_scan": "Search for pages that do not exist",
 }
 
 # How much an alarm weighs: 1 reconnaissance, 2 attempt to get in, 3 confirmed attack (reserved for bans and
 # application logs), 4 serious. Levels 3 and 4 stay until someone dismisses them.
-RULE_LEVEL = {"vertical_scan": 1, "horizontal_scan": 1, "failed_logins": 2, "password_spraying": 2, "account_attack": 2}
+RULE_LEVEL = {"vertical_scan": 1, "horizontal_scan": 1, "failed_logins": 2, "password_spraying": 2, "account_attack": 2, "web_logins": 2, "web_scan": 1}
 PROTO = {"6": "TCP", "17": "UDP", "1": "ICMP"}      # exporters that send the number instead of the name
 SCAN_RULES = ("vertical_scan", "horizontal_scan")
 LOGIN_RULES = ("failed_logins", "password_spraying", "account_attack")
@@ -132,6 +135,7 @@ class Engine:
         self.regular = Regular(store, settings, self, now)
         self._last_regular = now
         self.m365 = M365(self)
+        self.web = Web(self)
         self.outputs = None         # set by main: alarms sent to Graylog or a webhook
         self.rdns = None            # set by main: background reverse DNS
         self._last_rules = 0
@@ -309,7 +313,7 @@ class Engine:
         # login
         if now - (e.extra.get("at") or now) > 3600:
             return                          # a collector that was just installed, or was cut off, sends what is long over
-        if e.extra.get("system") in ("windows", "mssql", "iis", "postgresql"):
+        if e.extra.get("system") in ("windows", "mssql", "iis", "postgresql", "webform"):
             if e.ok and not self.failed_before(e.src, now):
                 return                      # an ordinary day at the office; only a login after failures says something
             e.target = self.findings.ip_of(e.name)[0] or e.target        # the log names the server, not its address
@@ -338,7 +342,7 @@ class Engine:
                 where = site or (self.s.group_of(e.target)[0] if e.target else e.name)
                 self.acct_fails.append((now, e.src, e.target, acct, "" if e.target else e.name, f"{acct}|{where}", site))
         if e.ok and e.src:             # got in after many wrong passwords: the password may have been guessed
-            need = int(self.s["detection"].get("guessed_min_fails", 8)) if self.s.is_internal(e.src) else 1
+            need = int(self.s["detection"].get("guessed_min_fails", 8)) if self.s.is_internal(e.src) or e.extra.get("system") == "webform" else 1      # visitors of a web page mistype too
             for rule in LOGIN_RULES:
                 a = self.alarms.get((rule, e.src))
                 if a and a["count"] >= need and now - a["last"] <= int(self.s["detection"]["alarm_quiet_minutes"]) * 60:
@@ -803,6 +807,11 @@ class Engine:
         except Exception:   # one source of logs must not stop the rules for the others
             import logging
             logging.getLogger("aunox").exception("m365")
+        try:
+            self.web.run(now, ignore)
+        except Exception:
+            import logging
+            logging.getLogger("aunox").exception("web")
 
         # close quiet alarms
         quiet = int(det["alarm_quiet_minutes"]) * 60
@@ -860,7 +869,7 @@ class Engine:
                 self.touch_host(ip, now, "alarm")
         # scanning and trying passwords from the same source, within a day: more than curiosity
         others = LOGIN_RULES if rule not in LOGIN_RULES else SCAN_RULES
-        if any(b["src"] == src and b["rule"] in others and not b["detail"].get("dismissed") and b["last"] >= now - 86400
+        if (rule not in WEB_RULES or self.s.is_internal(src)) and any(b["src"] == src and b["rule"] in others and not b["detail"].get("dismissed") and b["last"] >= now - 86400
                for b in [*self.alarms.values(), *self.recent_alarms]):
             self.raise_level(a, 4, "scan_login", now)
         self.send_alarm(a, now)

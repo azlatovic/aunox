@@ -1,8 +1,11 @@
-# Microsoft IIS: logins with Windows or Basic authentication that failed (401.1 with the reason of Windows).
-# Collector "filebeat on Windows". Logins through a form of the web application are not in this log.
+# Microsoft IIS: logins that failed, and requests for pages that do not exist. Collector "filebeat on Windows".
+# Sent are 1. Windows and Basic authentication with a wrong password (401.1), 2. what is posted to pages that look like
+# logins (which of them are, you say in aunox: Settings > Optional > Applications), 3. pages not found (404).
+# Ordinary requests stay on the server. Leave the default fields of the IIS log as they are, in their order.
 #
 # IIS behind a proxy writes the address of the proxy. Then let the proxy add X-Forwarded-For, and in IIS Manager:
-# Logging > Select Fields > Add Field: X-Forwarded-For, Request Header. Leave the other fields as they are.
+# Logging > Select Fields > Add Field: X-Forwarded-For, Request Header. This helps only for 1; 2 and 3 need the real
+# address in the log itself.
 fields_under_root: true
 fields.collector_node_id: ${sidecar.nodeName}
 fields.gl2_source_collector: ${sidecar.nodeId}
@@ -22,6 +25,8 @@ filebeat.inputs:
     # newer Filebeat leaves files under 1 KB alone unless told to know files by their number
     file_identity.native: ~
     prospector.scanner.fingerprint.enabled: false
-    # remove these two lines to send every request; busy sites write millions
     include_lines:
       - ' 401 1 (1326|1327|1328|1329|1330|1331|1793|1907|1909|2148074252) '
+      # a login page with another name: add a word of it here
+      - '(?i) POST \S*(log-?in|log-?on|sign-?in|auth|session|account|prijava)\S* '
+      - ' 404 \d+ \d+ \d+'

@@ -8,6 +8,8 @@ the only place to update.
 VERSION = "20"
 TECHNIQUES = {
     "T1595": ("Active Scanning", "Reconnaissance"),
+    "T1595.003": ("Wordlist Scanning", "Reconnaissance"),
+    "T1110": ("Brute Force", "Credential Access"),
     "T1046": ("Network Service Discovery", "Discovery"),
     "T1110.001": ("Password Guessing", "Credential Access"),
     "T1110.003": ("Password Spraying", "Credential Access"),
@@ -23,6 +25,10 @@ def ids(rule: str, source_inside: bool, why: str = "") -> list[str]:
         out.append("T1110.001")
     elif rule == "password_spraying":
         out.append("T1110.003")
+    elif rule == "web_logins":
+        out.append("T1110")
+    elif rule == "web_scan":
+        out.append("T1046" if source_inside else "T1595.003")
     if why == "guessed":                 # got in after the failed attempts
         out.append("T1078")
     return out

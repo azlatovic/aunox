@@ -84,6 +84,8 @@ def handle_event(eng, msg: dict, now: int) -> None:
             eng.m365.add(x, now)
         return
     ev = event_from_message(msg)
+    if ev is None:
+        eng.web.add(msg, now)
     if ev:
         if ev.extra.get("system") in ("mssql", "iis", "postgresql"):
             eng.hear(ev.extra["system"], now)
@@ -101,6 +103,7 @@ DETECTOR_TRANSFORM = """
       if exists(._anomaly_detector) || exists(.anomaly_detector) { abort }
       if ._log_source == "m365" || .log_source == "m365" { abort }     # has rules of its own, in aunox and Graylog
       if exists(._zabbix_eventid) || exists(.zabbix_eventid) { abort }   # a problem from Zabbix, not a log
+      if ._filebeat_aunox_app == "iis" || .filebeat_aunox_app == "iis" { abort }      # requests of visitors, every one different
       from = ._aunox_from
       if from == null { from = .aunox_from }
       if from == null { from = ._gl2_remote_ip }

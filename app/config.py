@@ -26,6 +26,8 @@ DEFAULTS: dict[str, Any] = {
         "ignore_ports": [53, 67, 68, 123, 137, 138, 161, 162, 1900, 5353, 5678, 10001],
         "show_attempts": False, "ignore_hosts": [],          # e.g. the Zabbix server: monitoring is not communication
     },
+    # pages of web applications that take logins, as IIS writes them; * at the end = everything that begins so
+    "web": {"login_paths": ["/login", "/account/login", "/user/login", "/api/login", "/api/auth/login", "/api/v1/auth/login", "/wp-login.php"]},
     # the same address on the Internet at even intervals (see regular.py)
     "regular": {"enabled": True, "learn_days": 7, "min_hours": 4, "min_contacts": 12, "max_bytes": 50000, "keep_days": 60},
     "updates": {"check": True},      # ask GitHub for the newest version when the settings page opens
@@ -52,6 +54,9 @@ DEFAULTS: dict[str, Any] = {
         "account_attack": {"sources": 5, "window_s": 3600},
         "vertical_scan": {"ports": 15, "window_s": 60},
         "horizontal_scan": {"hosts": 10, "window_s": 60},
+        # from the log of IIS: one address sends a login form this often, or asks for this many pages that do not exist
+        "web_logins": {"count": 10, "window_s": 300},
+        "web_scan": {"pages": 20, "window_s": 300},
         "probe_max_bytes_per_flow": 300,   # flows this small count as probes in scan rules
         "alarm_quiet_minutes": 10,         # an alarm closes after this long without new evidence
         # a successful login after this many failed ones from inside is taken for a guessed password (from outside: any alarm)

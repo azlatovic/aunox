@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.0 - 2027-01-02
+- Logins through web pages on IIS. Which pages take logins is a list in Settings → Optional → Applications; aunox proposes what it sees in the log. Where a page answers 401 to a wrong password, these are failed logins like any other, and a login that works after eight wrong ones is Serious. Where it always answers 200, ten attempts from one address in five minutes raise an alarm.
+- Search for pages that do not exist: twenty different ones from one address in five minutes are Reconnaissance. Missing pictures, scripts and the like do not count, nor do search engines.
+- The requests in the log of IIS no longer go to the log anomaly detector.
+- After this update: with IIS, replace the text of `aunox-iis` in Graylog (System → Sidecars) by the new one, or install pack 4 again.
+
 ## 0.19.0 - 2027-01-02
 - Settings in four tabs: Connections (packs 1 and 2, feeds, senders), Optional (Microsoft 365, applications, Zabbix, log anomaly detector), Alarms (Graylog, mail, webhook) and System (updates, password, storage). Every optional part says whether it is used and when it was last heard. A dot on a tab shows that something there needs a look: a source that fell silent, an alarm that cannot be sent, a new version. Nothing was removed and no setting changes.
 - After this update: nothing to change in Graylog. Optional parts show "not used" until their next message.

@@ -29,6 +29,7 @@ credentials. An optional second container finds unusual messages in the logs.
 
 **Detection, in seconds**
 - Failed-login bursts, password spraying, one account tried from many addresses.
+- Many attempts at the login page of a web application, and searches for pages that do not exist (IIS).
 - Regular contacts to the Internet: the same address at even intervals for hours, as malware that waits for orders makes
   them. Shown as unusual, no alarm. Intervals under two minutes cannot be told from an open connection.
 - Problems from Zabbix 7.0 or newer beside the traffic of the host (Settings → Optional → Zabbix).

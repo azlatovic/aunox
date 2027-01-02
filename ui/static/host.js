@@ -61,11 +61,12 @@ function render() {
   $('problems').innerHTML = p.problems.length ? p.problems.map((a) => {
     const tn = a.detail.target_names || [], role = (a.site ? a.site + ' · ' : '') + (a.src === H.ip ? (tn.length && Object.keys(a.targets).every((x) => x === '?') ? t('host.p_against', { n: tn.join(', ') }) : t('host.p_from_here', { n: Object.keys(a.targets).length })) : t('host.p_from', { name: a.src_name, ip: a.src }));
     const extra = a.rule === 'account_attack' ? t('host.p_account', { u: a.detail.account, n: a.detail.sources }) : a.detail.users.length ? t('host.p_users', { u: a.detail.users.slice(0, 6).join(', ') }) : (a.detail.ports.length ? t('host.p_ports', { p: a.detail.ports.slice(0, 12).map((y) => NOX.port(y, (a.detail.protos || {})[y])).join(', ') }) : '');
+    const pages = (a.detail.paths || []).length ? `<div class="d mono" style="overflow-wrap:anywhere">${esc(t('host.p_paths', { p: a.detail.paths.map((x) => x.slice(0, 60)).join(', ') }))}</div>` : '';
     const why = a.detail.why ? `<div class="d" style="color:#fff">${esc(t('why.' + a.detail.why))}</div>` : '';
     const dis = a.detail.dismissed ? ' · ' + t('host.dismissed') : '';
     return `<div class="prob${a.active ? '' : ' off'}"><div class="t"><span><span style="color:${a.level === 1 ? '#ffb36b' : '#ff7a7e'}">${esc(t('level.' + a.level))}</span> · ${esc(t('rule.' + a.rule) + dis)}</span><span class="muted" style="font-weight:400;font-size:12px;white-space:nowrap">${esc(NOX.time(a.start))}–${esc(a.live ? t('host.now') : NOX.time(a.last))}</span></div>` +
       `<div class="d">${esc(role)} · ${esc(t(a.count === 1 ? 'graph.attempt_one' : 'graph.attempts', { n: NOX.num(a.count) }))}${extra ? ' · ' + esc(extra) : ''}` +
-      `${a.detail.other_targets ? ' · ' + esc(t('host.p_more', { n: NOX.num(a.detail.other_targets) })) : ''}</div>${why}${(a.mitre || []).length ? `<div class="mitre"><span>MITRE ATT&amp;CK®</span>${a.mitre.map((m) => `<div><a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.id)} ↗</a> ${esc(m.name)} <span>· ${esc(m.tactic)}</span></div>`).join('')}</div>` : ''}</div>`;
+      `${a.detail.other_targets ? ' · ' + esc(t('host.p_more', { n: NOX.num(a.detail.other_targets) })) : ''}</div>${pages}${why}${(a.mitre || []).length ? `<div class="mitre"><span>MITRE ATT&amp;CK®</span>${a.mitre.map((m) => `<div><a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.id)} ↗</a> ${esc(m.name)} <span>· ${esc(m.tactic)}</span></div>`).join('')}</div>` : ''}</div>`;
   }).join('') : `<p class="muted" style="margin:0;font-size:13px">${esc(t('host.no_problems'))}</p>`;
 
   const all = p.findings || [], fs = all.filter((f) => f.type !== 'zabbix'), zs = all.filter((f) => f.type === 'zabbix');

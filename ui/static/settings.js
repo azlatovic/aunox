@@ -160,11 +160,24 @@ async function waitUpdate(old) {
   } catch (e) { upTimer = setTimeout(() => waitUpdate(old), 4000); }        // away while it starts
 }
 
+function renderWeb() {
+  const box = $('webPaths'), lines = () => box.value.split('\n').map((x) => x.trim()).filter(Boolean), p = SET.web.proposals;
+  box.value = SET.web.login_paths.join('\n');
+  $('webSeen').hidden = !p.length;
+  $('webChips').innerHTML = p.map((x, i) => `<button class="btn small mono" data-path="${i}" style="margin:0;width:auto;align-self:auto">+ ${NOX.esc(x.path)} · ${NOX.num(x.count)}</button>`).join('');
+  $('webChips').onclick = (ev) => { const b = ev.target.closest('[data-path]'); if (!b) return; box.value = [...lines(), p[+b.dataset.path].path].join('\n'); b.remove(); };
+  $('webSave').onclick = async () => {
+    try { await NOX.post('/api/settings/web', { login_paths: lines() }); SET = await NOX.api('/api/settings'); renderWeb(); $('webMsg').className = 'ok'; $('webMsg').textContent = NOX.t('set.saved'); }
+    catch (e) { $('webMsg').className = 'err'; $('webMsg').textContent = e.message; }
+  };
+}
+
 async function load() {
   SET = await NOX.api('/api/settings');
   renderLinks();
   renderDetector();
   renderOutputs();
+  renderWeb();
   renderSenders();
 }
 

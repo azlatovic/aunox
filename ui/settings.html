@@ -143,6 +143,12 @@
             <div><b>Microsoft IIS</b><p data-t="set.app_iis">Windows and Basic authentication; login forms of web pages are not in its log. Behind a proxy add the field X-Forwarded-For to the log.</p></div>
             <div><b>PostgreSQL</b><p><span data-t="set.app_pg">So that the log says from where, in postgresql.conf, then reload:</span> <span class="mono" style="overflow-wrap:anywhere">log_line_prefix = '%m [%p] %h %q%u@%d '</span></p></div>
           </div>
+          <div id="webBox" style="margin-top:14px;border-top:1px solid var(--line2);padding-top:12px"><b style="font-weight:500;color:var(--soft)" data-t="set.web">Login pages of web applications (IIS)</b>
+            <p data-t="set.web_text">One page per line, as in the log of IIS.</p>
+            <textarea id="webPaths" class="mono" rows="7" spellcheck="false" aria-label="Login pages" style="width:100%;max-width:520px;margin-top:8px;padding:10px;font-size:13px;line-height:1.5;color:var(--strong);background:#0b111a;border:1px solid var(--line2);border-radius:10px;resize:vertical"></textarea>
+            <div id="webSeen" hidden style="margin-top:8px"><p data-t="set.web_seen">Seen in the log, not in the list. Add those that take a password:</p><div id="webChips" class="row" style="gap:8px;flex-wrap:wrap"></div></div>
+            <div class="row" style="margin-top:4px"><button class="btn small primary" id="webSave" style="align-self:auto" data-t="set.save">Save</button><span id="webMsg" style="font-size:13px" aria-live="polite"></span></div>
+          </div>
         </div>
       </div>
     </details>

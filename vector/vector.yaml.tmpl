@@ -85,7 +85,7 @@ transforms:
         }
         app = downcase(to_string(._application_name) ?? "")
         kind = to_string(._filebeat_aunox_app) ?? ""
-        if kind == "iis" { take = contains(to_string(.message) ?? "", " 401 1 ") }
+        if kind == "iis" { take = contains(to_string(.message) ?? "", " 401 1 ") || contains(to_string(.message) ?? "", " POST ") || contains(to_string(.message) ?? "", " 404 ") }
         if kind == "postgresql" || starts_with(app, "postgres") { take = contains(to_string(.message) ?? "", "FATAL:") }
         if starts_with(app, "nextcloud") {
           text = to_string(.message) ?? ""

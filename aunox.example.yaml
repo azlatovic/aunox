@@ -38,6 +38,8 @@ roles:                     # set by right-click in the graph
 detection:
   failed_logins: {count: 3, window_s: 120}
   password_spraying: {users: 3, window_s: 120}
+  web_logins: {count: 10, window_s: 300}     # a login form that always answers 200, sent by one address
+  web_scan: {pages: 20, window_s: 300}       # different pages that do not exist, asked for by one address
   vertical_scan: {ports: 15, window_s: 60}
   horizontal_scan: {hosts: 10, window_s: 60}
   probe_max_bytes_per_flow: 300
