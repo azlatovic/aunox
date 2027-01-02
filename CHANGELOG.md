@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.0 - 2027-01-02
+- Update from the page: Settings → Updates shows a newer version and what it changes, and installs it on a click. Nothing is updated by itself. The container gets no rights on the server; a small service of the server does the work, with the same installer as before.
+- After this update: run the installation command once by hand, it sets that service up. Nothing to change in Graylog.
+
 ## 0.16.1 - 2027-01-02
 - Change the admin password in Settings → Password, or with `docker exec -it aunox python -m app set-password` if it is forgotten. Both sign all other browsers out. No restart is needed; `reset-password` needed one and did not say so.
 - IIS: a wrong password with Windows authentication (NTLM, Kerberos) is logged as 401.1 with 2148074252, not 1326. The Sidecar configuration left such lines out and aunox did not count them; now both do. Replace the text of `aunox-iis` if you use it.

@@ -170,6 +170,15 @@
     </section>
 
   <section class="card">
+    <h3 data-t="set.up">Updates</h3>
+    <p id="upState" style="margin:0 0 10px;font-size:13px;line-height:1.5" aria-live="polite"></p>
+    <details id="upNews" hidden style="margin:0 0 12px;font-size:13px"><summary data-t="set.up_news">What's new</summary><div id="upNotes" style="white-space:pre-wrap;line-height:1.5;margin-top:8px;max-height:320px;overflow:auto"></div></details>
+    <div class="row" id="upDo" hidden style="margin:0 0 12px"><button class="btn small primary" id="upGo" data-t="set.up_go">Update</button><button class="btn small" id="upNo" data-t="set.up_no" hidden>Cancel</button><span id="upMsg" style="font-size:13px"></span></div>
+    <p id="upHand" class="muted" hidden style="margin:0 0 12px;font-size:13px;line-height:1.5"><span data-t="set.up_hand">This server cannot be updated from here yet. Run this on it once, as root:</span><br><span class="mono" style="overflow-wrap:anywhere">curl -fsSL https://raw.githubusercontent.com/azlatovic/aunox/main/install.sh | bash</span></p>
+    <label class="row" style="gap:8px;font-size:13px"><input type="checkbox" id="upCheck"> <span data-t="set.up_check">Ask GitHub for a new version when this page opens</span></label>
+  </section>
+
+  <section class="card">
     <h3 data-t="set.pw">Password</h3>
     <form class="form" id="pwForm">
       <input type="text" name="username" autocomplete="username" value="admin" hidden>

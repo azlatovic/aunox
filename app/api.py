@@ -20,6 +20,7 @@ from .ingest import handle_event
 from .m365 import is_node
 from .parse import accept, flow_from_batch_item
 from .services import FQDN
+from .update import Updates
 
 UI = Path(__file__).resolve().parent.parent / "ui"
 WINDOWS = {30, 60, 480, 1440}
@@ -30,6 +31,7 @@ def create_app(state) -> FastAPI:
     """state: object with .settings, .engine, .store (filled at startup by main)."""
     app = FastAPI(title="Aurum NOX", version=__version__, docs_url=None, redoc_url=None, openapi_url=None)
     sessions = Sessions()
+    updates = app.state.updates = Updates()
     app.mount("/static", StaticFiles(directory=UI / "static"), name="static")
     app.mount("/i18n", StaticFiles(directory=UI / "i18n"), name="i18n")
 
@@ -472,6 +474,25 @@ def create_app(state) -> FastAPI:
         """Switch the detector's findings on or off here; the detector itself runs elsewhere and is not touched."""
         body = await request.json()
         state.settings.data["detector"]["enabled"] = bool(body.get("enabled"))
+        state.settings.save()
+        return {"ok": True}
+
+    @app.get("/api/update")
+    async def get_update():
+        on = bool(state.settings["updates"]["check"])
+        if on:
+            await asyncio.to_thread(updates.check)
+        return {**updates.view(), "check": on}
+
+    @app.post("/api/update")
+    async def start_update():
+        if why := updates.ask():
+            raise HTTPException(409, why)
+        return {"ok": True}
+
+    @app.post("/api/settings/updates")
+    async def set_updates(request: Request):
+        state.settings.data["updates"]["check"] = bool((await request.json()).get("check"))
         state.settings.save()
         return {"ok": True}
 

@@ -26,6 +26,7 @@ DEFAULTS: dict[str, Any] = {
         "ignore_ports": [53, 67, 68, 123, 137, 138, 161, 162, 1900, 5353, 5678, 10001],
         "show_attempts": False, "ignore_hosts": [],          # e.g. the Zabbix server: monitoring is not communication
     },
+    "updates": {"check": True},      # ask GitHub for the newest version when the settings page opens
     # Graylog addresses allowed to send GELF; empty = accept from anyone
     "senders": [],
     # Internal networks with display names. Addresses outside them and outside

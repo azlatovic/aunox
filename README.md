@@ -137,8 +137,8 @@ Open `http://<address>:8090`:
 
 ### Later
 
-**Update:** run the same command again. Data, settings and passwords are kept, and the old
-program stays in `/opt/aunox.bak-<time>`.
+**Update:** Settings → Updates shows a newer version and what it changes; click **Update**. Or run the same
+command again. Data, settings and passwords are kept, and the old program stays in `/opt/aunox.bak-<time>`.
 
 **Alarms by mail** are sent by Graylog. With a Graylog installed by aunox run
 `sudo bash /opt/aunox/deploy/mail.sh`: it asks for your mail server and the recipients, installs the alerts
@@ -191,6 +191,10 @@ asks for a new one. Both sign everyone else out, and neither needs a restart.
 - Finish the setup page right after the start: until then anyone who can reach the page can
   set the admin password.
 - There is one admin account. Wrong passwords are only slowed down, there is no lockout yet.
+- **Update** on the settings page gives the container no rights on the server: it leaves an empty file, and the
+  service `aunox-update` of the server then runs the installer from this repository. Nothing is updated by itself.
+  Without that: `systemctl disable --now aunox-update.path` and delete `/var/lib/aunox-update/status/ready` (an
+  installation by command sets it up again). Settings → Updates also switches the question to GitHub off.
 - GELF over UDP has no authentication. List your Graylog servers in Settings → Allowed
   Graylog senders and restrict ports 12201 and 12202 to them with a firewall.
 - Installed with Graylog: ports 9000, 514, 2055, 5044 and 12201/udp are open to the network as well, and

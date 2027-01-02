@@ -127,6 +127,35 @@ async function saveSenders(list) {
   $('sendersMsg').textContent = NOX.t('set.saved');
 }
 
+/* A new version: shown, asked for, and waited for. After it the program starts anew, so everyone signs in again. */
+let upTimer = 0;
+async function renderUpdate() {
+  const t = NOX.t, u = await NOX.api('/api/update'), busy = u.state === 'asked' || u.state === 'running';
+  $('upCheck').checked = u.check;
+  $('upState').className = u.newer || busy ? '' : 'muted';
+  $('upState').textContent = busy ? t('set.up_run') : u.newer ? t('set.up_new', { v: u.version, n: u.latest }) : !u.check ? t('set.up_off', { v: u.version })
+    : u.error || !u.latest ? t('set.up_unknown', { v: u.version, e: u.error }) : t('set.up_same', { v: u.version });
+  $('upNotes').textContent = u.notes.replace(/^## /gm, '').replace(/[`*]/g, '');
+  $('upNews').hidden = !u.notes;
+  $('upDo').hidden = busy || !u.newer || !u.possible; $('upHand').hidden = u.possible;
+  sure(false);
+  const failed = !busy && u.newer && u.state === 'failed';
+  $('upMsg').className = failed ? 'err' : ''; $('upMsg').textContent = failed ? t('set.up_failed', { e: u.message }) : '';
+  clearTimeout(upTimer);
+  if (busy) upTimer = setTimeout(() => waitUpdate(u.version), 4000);
+}
+function sure(on) {
+  $('upGo').dataset.sure = on ? '1' : ''; $('upGo').textContent = NOX.t(on ? 'set.up_sure' : 'set.up_go'); $('upNo').hidden = !on;
+  $('upMsg').className = ''; $('upMsg').textContent = on ? NOX.t('set.up_ask') : '';
+}
+async function waitUpdate(old) {
+  try {
+    const p = await (await fetch('/api/ping', { cache: 'no-store' })).json();
+    if (p.version !== old) { location.reload(); return; }
+    await renderUpdate();
+  } catch (e) { upTimer = setTimeout(() => waitUpdate(old), 4000); }        // away while it starts
+}
+
 async function load() {
   SET = await NOX.api('/api/settings');
   renderLinks();
@@ -145,6 +174,13 @@ async function health() {
   await load(); await health();
   setInterval(() => { if (!document.hidden) health(); }, 5000);
   $('packHost').oninput = $('nfHost').oninput = $('clUrl').oninput = packLinks;
+  renderUpdate().catch(() => {});
+  $('upCheck').onchange = async () => { try { await NOX.post('/api/settings/updates', { check: $('upCheck').checked }); } catch (e) { /* shown as it is */ } renderUpdate(); };
+  $('upNo').onclick = () => sure(false);
+  $('upGo').onclick = async () => {
+    if (!$('upGo').dataset.sure) { sure(true); return; }
+    try { await NOX.post('/api/update', {}); await renderUpdate(); } catch (e) { sure(false); $('upMsg').className = 'err'; $('upMsg').textContent = e.message; }
+  };
   $('clearSenders').onclick = () => saveSenders([]);
   $('pwForm').onsubmit = async (ev) => {
     ev.preventDefault();

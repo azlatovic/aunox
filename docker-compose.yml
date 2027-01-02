@@ -3,7 +3,7 @@
 # COMPOSE_PROFILES=detector in a file named .env beside this one makes it permanent.
 services:
   aunox:
-    image: aunox:0.16.1
+    image: aunox:0.17.0
     build: .
     container_name: aunox
     restart: unless-stopped
@@ -15,13 +15,16 @@ services:
       AUNOX_DETECTOR: "detector:12210"   # used only while that container runs
     volumes:
       - aunox-data:/data    # aunox.yaml and aunox.db: copy this volume to move aunox
+      # "Update" on the settings page: leaves a request, a service of the server (deploy/update.sh) does the rest
+      - /var/lib/aunox-update/request:/update/request
+      - /var/lib/aunox-update/status:/update/status:ro
     logging:
       driver: json-file
       options: { max-size: "10m", max-file: "3" }
 
   # optional; talks only to aunox, no port is open to the network
   detector:
-    image: aunox-anomaly:0.16.1
+    image: aunox-anomaly:0.17.0
     build: ./detector
     container_name: aunox-detector
     profiles: [detector]

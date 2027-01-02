@@ -209,3 +209,35 @@ def test_change_password_in_the_page_and_on_the_command_line(tmp_path, monkeypat
     assert not st.settings.path.with_name("new-password").exists() and Settings(st.settings.path)["site"]["name"] == "Test"
     cli.main(["reset-password"])
     assert c.get("/api/settings").status_code == 409
+
+
+def test_update_from_the_page(tmp_path, monkeypatch):
+    import json as js
+    from app import update
+    st, c = make(tmp_path)
+    assert c.get("/api/update").status_code == 409                       # nothing before the setup
+    c.post("/api/setup", json={"password": "long-enough-pw"})
+    u = c.app.state.updates
+    u.request, u.status = tmp_path / "request" / "update", tmp_path / "status"
+    asked = []
+    files = {"app/__init__.py": '__version__ = "99.1.0"\n', "CHANGELOG.md": "# Changelog\n\n## 99.1.0 - x\n- new\n\n## 99.0.0 - x\n- newer\n\n## 0.1.0 - x\n- old\n"}
+    monkeypatch.setattr(update, "_get", lambda name: asked.append(name) or files[name])
+    c.post("/api/settings/updates", json={"check": False})
+    assert c.get("/api/update").json()["latest"] == "" and not asked      # switched off: GitHub is not asked
+    c.post("/api/settings/updates", json={"check": True})
+    v = c.get("/api/update").json()
+    assert v["newer"] and "- newer" in v["notes"] and "- old" not in v["notes"] and not v["possible"]
+    assert c.post("/api/update", json={}).status_code == 409              # no service on the server
+    for d in ("request", "status"):
+        (tmp_path / d).mkdir()
+    (tmp_path / "status" / "ready").touch()
+    assert c.post("/api/update", json={}).status_code == 200 and u.request.exists() and u.request.stat().st_size == 0
+    assert c.get("/api/update").json()["state"] == "asked" and c.post("/api/update", json={}).status_code == 409
+    u.request.unlink()
+    (tmp_path / "status" / "state.json").write_text(js.dumps({"state": "failed", "at": int(time.time()), "message": "no room"}))
+    v = c.get("/api/update").json()
+    assert (v["state"], v["message"]) == ("failed", "no room")
+    u._next, files["app/__init__.py"] = 0, '__version__ = "1.0; rm"\n'
+    assert "GitHub" in c.get("/api/update").json()["error"]
+    other = type(c)(c.app, client=("127.0.0.1", 50002))
+    assert other.post("/api/update", json={}).status_code == 401

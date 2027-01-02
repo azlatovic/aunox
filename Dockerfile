@@ -1,5 +1,5 @@
 # Aurum NOX (aunox): one image, Vector built in.
-#   docker build -t aunox:0.16.1 .
+#   docker build -t aunox:0.17.0 .
 ARG VECTOR_VERSION=0.53.0
 
 FROM timberio/vector:${VECTOR_VERSION}-debian AS vector
@@ -24,6 +24,7 @@ COPY vector ./vector
 COPY LICENSE THIRD_PARTY_LICENSES.md ./
 COPY licenses ./licenses
 
+# deploy/install.sh gives this number the folder for update requests
 RUN useradd --system --uid 10001 --home /data aunox && mkdir -p /data && chown aunox /data
 USER aunox
 ENV AUNOX_DATA=/data PYTHONUNBUFFERED=1

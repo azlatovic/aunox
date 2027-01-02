@@ -111,6 +111,7 @@ fi
 echo "  building the images, this takes a few minutes the first time"
 docker compose -p aunox build > /tmp/aunox-build.log 2>&1 || { tail -20 /tmp/aunox-build.log; fail "build failed, log: /tmp/aunox-build.log"; }
 ok "images built"
+bash deploy/update.sh install 10001 || echo "  The update service could not be set up: update with this command, not from the page"
 
 if [ "$GRAYLOG" = 1 ]; then
   echo "== Graylog"
