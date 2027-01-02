@@ -130,3 +130,15 @@ def test_vector_lets_problems_through(env):
     s, _, _ = env
     text = render_vector_config(s, 8090, "detector:12210")
     assert text.count("zabbix_eventid") == 4                                    # to aunox, and not to the detector
+
+
+def test_optional_sources_are_heard(env):
+    s, st, eng = env
+    assert eng.health(T)["heard"] == {}
+    handle_event(eng, problem(), T)
+    handle_event(eng, {"version": "1.1", "host": "db", "short_message": '2027-01-02 09:00:00.000 CET [7] 10.20.1.9 FATAL:  password authentication failed for user "x"',
+                       "_filebeat_aunox_app": "postgresql", "_aunox_from": "10.20.1.4"}, T + 5)
+    handle_event(eng, {"_log_source": "m365", "_event_group": "collector"}, T + 9)
+    assert eng.health(T)["heard"] == {"zabbix": T, "postgresql": T + 5, "m365": T + 9}
+    from app.engine import Engine
+    assert Engine(s, st).heard == eng.heard                               # kept over a restart

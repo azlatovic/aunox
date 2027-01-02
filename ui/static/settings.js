@@ -48,6 +48,8 @@ function renderOutputs() {
   const http = () => { const on = $('ogProto').value === 'http'; $('ogHttp').hidden = !on; $('ogPlain').hidden = on; };
   http();
   $('ogProto').onchange = () => { http(); if ($('ogProto').value === 'http' && $('ogPort').value === '12201') $('ogPort').value = 12203; packLinks(); };
+  const who = () => { const n = $('ogMailTo').value.split(/[\s,;]+/).filter(Boolean); $('mailWho').textContent = !n.length ? t('set.mail_none') : n.length === 1 ? n[0] : t('set.mail_n', { n: n.length }); };
+  who(); $('ogMailTo').oninput = who;
   $('g2Host').value = g.host; packLinks();
   $('g2Host').oninput = () => { $('ogOn').checked = !!val('g2Host'); packLinks(); if (HEALTH) renderScheme(); };
   $('ogPort').oninput = packLinks;
@@ -73,7 +75,7 @@ function renderOutputs() {
     await NOX.post('/api/settings/outputs', { graylog: { enabled: $('ogOn').checked, host: val('g2Host'), port: $('ogPort').value, protocol: $('ogProto').value, min_level: $('ogLevel').value, mail_to: $('ogMailTo').value },
       webhook: { enabled: $('owOn').checked, url: $('owUrl').value, min_level: $('owLevel').value } });
   };
-  const say = (msg, bad) => ['outMsg', 'g2Msg', 'schMsg'].forEach((k) => { $(k).textContent = msg; $(k).classList.toggle('err', !!bad); $(k).classList.toggle('ok', !bad); });
+  const say = (msg, bad) => ['outMsg', 'g2Msg', 'schMsg', 'optMsg'].forEach((k) => { $(k).textContent = msg; $(k).classList.toggle('err', !!bad); $(k).classList.toggle('ok', !bad); });
   const again = async () => { SET = await NOX.api('/api/settings'); renderOutputs(); };
   $('clOpen').onclick = async () => {
     if (!val('clUrl')) { say(t('set.cl_need'), true); $('clUrl').focus(); return; }
@@ -94,7 +96,7 @@ function renderLinks() {
   try { old = localStorage.getItem('aunox.packHost'); } catch (e) { /* optional */ }     // where 0.14.0 and older kept it
   $('packHost').value = l.aunox || old || location.hostname;
   $('nfHost').value = l.netflow || (SET.outputs.graylog.host === 'graylog' ? 'graylog' : '');
-  $('clUrl').value = l.cloudlogs; $('m365').open = !!l.cloudlogs;
+  $('clUrl').value = l.cloudlogs;
 }
 function renderFeeds() {
   const t = NOX.t, esc = NOX.esc, h = HEALTH, now = h.now;
@@ -136,6 +138,7 @@ async function renderUpdate() {
   $('upState').className = u.newer || busy ? '' : 'muted';
   $('upState').textContent = busy ? t('set.up_run') : u.newer ? t('set.up_new', { v: u.version, n: u.latest }) : !u.check ? t('set.up_off', { v: u.version })
     : u.error || !u.latest ? t('set.up_unknown', { v: u.version, e: u.error }) : t('set.up_same', { v: u.version });
+  dot('system', u.newer && !busy ? t('set.up_new', { v: u.version, n: u.latest }) : '', false);
   $('upNotes').textContent = u.notes.replace(/^## /gm, '').replace(/[`*]/g, '');
   $('upNews').hidden = !u.notes;
   $('upDo').hidden = busy || !u.newer || !u.possible; $('upHand').hidden = u.possible;
@@ -165,12 +168,47 @@ async function load() {
   renderSenders();
 }
 
+/* ---- tabs ---- */
+const TABS = ['connections', 'optional', 'alarms', 'system'];
+function showTab() {
+  const h = location.hash.slice(1), box = h && document.getElementById(h), inside = box && box.closest('[data-tab]');
+  const k = TABS.includes(h) ? h : inside ? inside.dataset.tab : TABS[0];            // also #zabbix, #m365 ...
+  document.querySelectorAll('[data-tab]').forEach((x) => { x.hidden = x.dataset.tab !== k; });
+  document.querySelectorAll('[data-go]').forEach((x) => { const on = x.dataset.go === k; x.classList.toggle('on', on); if (on) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
+  ['outMsg', 'g2Msg', 'schMsg', 'optMsg'].forEach((x) => { $(x).textContent = ''; });       // was about the tab before
+  if (inside) { if (box.tagName === 'DETAILS') box.open = true; box.scrollIntoView({ block: 'nearest' }); } else window.scrollTo(0, 0);
+}
+/* A dot on a tab: something there needs a look, whichever tab is open. */
+function dot(tab, why, bad) {
+  const i = document.querySelector(`[data-go="${tab}"] i`);
+  i.hidden = !why; i.className = bad ? 'bad' : ''; i.parentNode.title = why || '';
+  i.textContent = ''; if (why) { i.setAttribute('role', 'img'); i.setAttribute('aria-label', why); }
+}
+/* What is known about the optional parts: when each was last heard. Only cloudlogs2gelf and the detector report all the time. */
+function renderOptional() {
+  const t = NOX.t, h = HEALTH, heard = h.heard || {}, ago = (ts) => NOX.ago(h.now - ts), bad = [];
+  const put = (id, cls, text) => { $(id + 'State').className = 'st ' + cls; $(id + 'State').textContent = text; if (cls === 'err') bad.push(t('set.' + (id === 'zabbix' ? 'zbx' : id)) + ': ' + text); };
+  const steady = (id, last, most, started) => (!last ? put(id, '', t(started ? 'set.waiting' : 'set.unused')) : h.now - last < most ? put(id, 'ok', t('set.receiving')) : put(id, 'err', t('set.silent', { a: ago(last) })));
+  steady('m365', heard.m365, 1800, !!SET.links.cloudlogs);
+  const apps = [['mssql', 'SQL Server'], ['postgresql', 'PostgreSQL'], ['iis', 'IIS']].filter((a) => heard[a[0]]);
+  put('apps', apps.length ? 'ok' : '', apps.length ? apps.map((a) => a[1]).join(', ') + ' · ' + t('set.last_login', { a: ago(Math.max(...apps.map((a) => heard[a[0]]))) }) : t('set.unused'));
+  put('zabbix', heard.zabbix ? 'ok' : '', heard.zabbix ? t('set.last_problem', { a: ago(heard.zabbix) }) : t('set.unused'));
+  const d = SET.detector;
+  if (!d.enabled) put('detector', '', t('set.off')); else steady('detector', d.last, 7200, d.beside);
+  dot('optional', bad.join('\n'), true);
+  const still = ['flows', 'events'].filter((k) => h.feeds[k].last && h.now - h.feeds[k].last > 600).map((k) => t('set.feed_' + k) + ': ' + t('set.silent', { a: ago(h.feeds[k].last) }));
+  dot('connections', still.join('\n'), true);
+  const out = ['graylog', 'webhook'].filter((k) => SET.outputs[k].enabled && (SET.outputs_state[k] || {}).error).map((k) => t('set.out_err', { e: SET.outputs_state[k].error }));
+  dot('alarms', out.join('\n'), true);
+}
+
 async function health() {
-  try { HEALTH = await NOX.api('/api/health'); renderFeeds(); renderScheme(); } catch (e) { /* next round */ }
+  try { HEALTH = await NOX.api('/api/health'); renderFeeds(); renderScheme(); renderOptional(); } catch (e) { /* next round */ }
 }
 
 (async function start() {
   await NOX.init();
+  showTab(); window.addEventListener('hashchange', showTab);
   if (new URLSearchParams(location.search).get('welcome')) $('welcome').hidden = false;
   await load(); await health();
   setInterval(() => { if (!document.hidden) health(); }, 5000);

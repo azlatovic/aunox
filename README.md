@@ -31,7 +31,7 @@ credentials. An optional second container finds unusual messages in the logs.
 - Failed-login bursts, password spraying, one account tried from many addresses.
 - Regular contacts to the Internet: the same address at even intervals for hours, as malware that waits for orders makes
   them. Shown as unusual, no alarm. Intervals under two minutes cannot be told from an open connection.
-- Problems from Zabbix 7.0 or newer beside the traffic of the host (Settings → Zabbix, optional).
+- Problems from Zabbix 7.0 or newer beside the traffic of the host (Settings → Optional → Zabbix).
 - Vertical and horizontal port scans, counted by TCP flags when NetFlow carries them.
 - A successful login after failed ones, or a scan and a login attack from one source, is
   raised to "serious" and stays until you dismiss it.
@@ -97,7 +97,7 @@ detector, and connects them. At the end it prints both addresses and Graylog's p
 3. Name your networks on the Objects page. Networks seen in traffic are proposed.
 
 **Your logs are in another Graylog already?** Then use the new one for NetFlow only. In aunox open
-Settings, download `aunox-events`, install it in the Graylog that holds the logs, and start its stream
+Settings → Connections, download `aunox-events` (Logs only), install it in the Graylog that holds the logs, and start its stream
 `aunox events` there. To get the alarms there as well, enter that Graylog's address under Send
 alarms and install its input as described below.
 
@@ -125,7 +125,7 @@ Open `http://<address>:8090`:
    | one Graylog with NetFlow only | there | there too |
 
    Pack 2 sends the logs to aunox, takes its alarms back and mails them. Before you download it, enter the
-   address of that Graylog and, if you want mail, the recipients. It holds a key: delete the file after installing.
+   address of that Graylog and, if you want mail, the recipients (tab Alarms). It holds a key: delete the file after installing.
 
    In Graylog: System → Content Packs → Upload → Install. Graylog creates the new streams **paused**: open
    Streams and click **Start stream** on `aunox flows` / `aunox events`. The boxes turn green
@@ -134,13 +134,13 @@ Open `http://<address>:8090`:
    A Graylog that `--with-graylog` installed has all of this already. More Graylogs with logs get the pack
    behind the link **Logs only**. For Microsoft 365 open that part of the scheme: it leads to
    [cloudlogs2gelf](https://github.com/azlatovic/cloudlogs2gelf), which brings its own pack.
-   For SQL Server, IIS and PostgreSQL open **Applications**: pack 4 goes on the Graylog with the logs, then assign its
+   For SQL Server, IIS and PostgreSQL open **Optional → Applications**: pack 4 goes on the Graylog with the logs, then assign its
    configurations to the servers under System → Sidecars. The files are also in `graylog/sidecar`.
 3. **Name your networks** on the Objects page.
 
 ### Later
 
-**Update:** Settings → Updates shows a newer version and what it changes; click **Update**. Or run the same
+**Update:** Settings → System → Updates shows a newer version and what it changes; click **Update**. Or run the same
 command again. Data, settings and passwords are kept, and the old program stays in `/opt/aunox.bak-<time>`.
 
 **Alarms by mail** are sent by Graylog. With a Graylog installed by aunox run
@@ -184,7 +184,7 @@ asks for the address and port when you install them.
 Everything aunox keeps is in the `/data` volume (`aunox.yaml`, `aunox.db`).
 To move aunox to another host, copy the volume and start the container.
 
-Change the admin password: **Settings → Password**. Forgotten: `docker exec -it aunox python -m app set-password`
+Change the admin password: **Settings → System → Password**. Forgotten: `docker exec -it aunox python -m app set-password`
 asks for a new one. Both sign everyone else out, and neither needs a restart.
 
 ## Security notes
@@ -197,7 +197,7 @@ asks for a new one. Both sign everyone else out, and neither needs a restart.
 - **Update** on the settings page gives the container no rights on the server: it leaves an empty file, and the
   service `aunox-update` of the server then runs the installer from this repository. Nothing is updated by itself.
   Without that: `systemctl disable --now aunox-update.path` and delete `/var/lib/aunox-update/status/ready` (an
-  installation by command sets it up again). Settings → Updates also switches the question to GitHub off.
+  installation by command sets it up again). Settings → System also switches the question to GitHub off.
 - GELF over UDP has no authentication. List your Graylog servers in Settings → Allowed
   Graylog senders and restrict ports 12201 and 12202 to them with a firewall.
 - Installed with Graylog: ports 9000, 514, 2055, 5044 and 12201/udp are open to the network as well, and

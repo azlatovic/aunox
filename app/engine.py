@@ -109,6 +109,10 @@ class Engine:
         except (ValueError, AttributeError):
             pass
         self.feeds = {"events": Feed("events"), "flows": Feed("flows")}
+        try:                             # optional sources: when each was last heard (m365, zabbix, mssql, iis, postgresql)
+            self.heard: dict[str, int] = {str(k): int(v) for k, v in json.loads(store.meta_get("heard", "{}") or "{}").items()}
+        except (ValueError, AttributeError, TypeError):
+            self.heard = {}
         self.fails: deque = deque()      # (ts, src, target, user, method)
         self.acct_fails: deque = deque(maxlen=50000)     # the same by account, over a longer time
         self.probes: deque = deque()     # (ts, src, dst, port, flows)
@@ -286,6 +290,11 @@ class Engine:
     def gid(self, ip: str) -> str:
         g, _, inside = self.s.group_of(ip)
         return g if inside else "net"
+
+    def hear(self, what: str, now: int) -> None:
+        if now - self.heard.get(what, 0) >= 60:
+            self.heard[what] = now
+            self.store.meta_set("heard", json.dumps(self.heard))
 
     def add_event(self, e: Event, now: int) -> None:
         if e.kind == "dhcp":
@@ -1442,7 +1451,7 @@ class Engine:
     def health(self, now: int | None = None) -> dict:
         now = now or int(time.time())
         return {"version": _version(), "now": now, "started": self.started, "flow_engine": self.engine_name,
-                "configured": self.s.configured, "feeds": {k: f.view(now) for k, f in self.feeds.items()},
+                "configured": self.s.configured, "heard": dict(self.heard), "feeds": {k: f.view(now) for k, f in self.feeds.items()},
                 "hosts": len(self.hosts), "live_rows": len(self.live), "alarms_active": len(self.alarms),
                 "baseline": self.baseline.status(now), "regular": {"learning": self.regular.learning(now), "known": len(self.regular.rows)},
                 "routers": [{"id": k, **v} for k, v in self.exporters.items()],

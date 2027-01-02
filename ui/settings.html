@@ -21,6 +21,14 @@
     </div>
   </header>
 
+  <nav class="tabs" id="tabs" aria-label="Settings" data-t-aria="set.title">
+    <a class="pill" href="#connections" data-go="connections"><span data-t="tab.connections">Connections</span><i hidden></i></a>
+    <a class="pill" href="#optional" data-go="optional"><span data-t="tab.optional">Optional</span><i hidden></i></a>
+    <a class="pill" href="#alarms" data-go="alarms"><span data-t="tab.alarms">Alarms</span><i hidden></i></a>
+    <a class="pill" href="#system" data-go="system"><span data-t="tab.system">System</span><i hidden></i></a>
+  </nav>
+
+  <div data-tab="connections" hidden>
   <section class="card" id="welcome" hidden style="border-color:#5aa9ff">
     <h3 data-t="set.welcome_title">Step 2 of 3: connect Graylog</h3>
     <p class="muted" style="margin:0;font-size:13px;line-height:1.5" data-t="set.welcome_text">Download the two content packs below and install them in Graylog. The counters under "Feeds" start moving within seconds of the first message.</p>
@@ -43,7 +51,7 @@
       <div class="nd pk s2">
         <h4 data-t="set.p2">Pack 2: logs and alarms</h4><p data-t="set.p2_text">Sends logs to aunox, takes its alarms, mails them</p>
         <ul><li data-t="set.p2_a">Rules for logins and DHCP</li><li data-t="set.p2_b">Stream “aunox events”, output to aunox</li><li data-t="set.p2_c">Input “aunox alarms” with a key: delete the file after installing</li><li data-t="set.p2_d">5 mail alerts, if you enter an address</li></ul>
-        <label><span data-t="set.mail_to">Mail to (optional)</span><input type="text" id="ogMailTo" class="mono" placeholder="name@example.com" autocomplete="off"></label>
+        <p><span data-t="set.mail_who">Mail to:</span> <b id="mailWho"></b> · <a href="#alarms" data-t="set.mail_change">change</a></p>
         <p data-t="set.p2_note">Graylog needs a mail server in its own configuration. Older packs “Aurum NOX events”, “alarms” and “mail”: uninstall them there first.</p>
         <a class="btn small primary" id="dlLogs" download data-t="set.dl2">Download pack 2</a>
       </div>
@@ -68,10 +76,35 @@
         <button class="btn small" data-test="graylog" data-t="set.g2_test">Send a test alarm</button>
       </div>
     </div>
-    <details id="m365">
-      <summary data-t="set.m365">Microsoft 365 (optional)</summary>
+    <p id="where" class="muted" aria-live="polite" style="margin:14px 0;font-size:13px;line-height:1.5"></p>
+    <div class="row"><button class="btn small primary" id="saveLinks" data-t="set.save">Save</button><span id="g2Msg" style="font-size:13px" aria-live="polite"></span>
+      <span class="muted" style="font-size:12px;margin-left:auto"><span data-t="set.logs_only_text">One more Graylog with logs?</span> <a id="dlEvents" download data-t="set.logs_only">Logs only</a></span></div>
+  </section>
+
+  <section class="card" id="feedCard">
+    <h3 data-t="set.feeds">Feeds</h3>
+    <div class="grid2" id="feeds"></div>
+  </section>
+
+    <section class="card">
+      <h3 data-t="set.senders">Allowed Graylog senders</h3>
+      <p class="muted" style="margin:0 0 12px;font-size:13px;line-height:1.5" data-t="set.senders_text">When this list is empty, aunox accepts GELF from any address. List your Graylog servers to ignore everything else.</p>
+      <div id="senders"></div>
+      <div class="row">
+        <button class="btn small" id="useSeen" data-t="set.use_seen">Use senders seen now</button>
+        <button class="btn small" id="clearSenders" data-t="set.accept_all">Accept from anyone</button>
+        <span class="ok" id="sendersMsg"></span>
+      </div>
+    </section>
+  </div>
+
+  <div data-tab="optional" hidden>
+  <p class="muted" style="margin:0 0 12px;font-size:13px;line-height:1.5"><span data-t="set.opt_text">aunox works without any of these. Each one is off until you set it up.</span> <span id="optMsg" aria-live="polite"></span></p>
+
+  <details class="card opt" id="m365">
+    <summary><span><b data-t="set.m365">Microsoft 365</b><small data-t="set.m365_x">Sign-ins, through the separate program cloudlogs2gelf</small></span><span class="st" id="m365State"></span></summary>
       <div class="up">
-        <div class="ar in u1"><b>↑</b><span data-t="set.install_here">install here</span></div>
+        <div class="ar in u1"><b>↑</b><span data-t="set.on_logs">on the Graylog with logs</span></div>
         <div class="ar u2"><b>↑</b><i></i><span><span data-t="set.l_audit">audit log, all the time</span><br>TCP 12202</span><i></i></div>
         <div class="nd pk u3">
           <h4 data-t="set.p3">Pack 3: Microsoft 365</h4><p data-t="set.p3_text">Goes on the Graylog with logs. Downloaded on the page of cloudlogs2gelf, not here</p>
@@ -83,17 +116,18 @@
         <div class="nd u5">
           <h4>cloudlogs2gelf</h4><p data-t="set.cl_text">A separate program that reads the audit log from Microsoft 365: github.com/azlatovic/cloudlogs2gelf</p>
           <div class="c3">
-            <div><label><span data-t="set.cl_addr">Address of its page</span><input type="text" id="clUrl" class="mono" placeholder="https://10.0.0.9:8443" autocomplete="off"></label><button class="btn small" id="clOpen" data-t="set.cl_open">Open its page</button></div>
+            <div><label><span data-t="set.cl_addr">Address of its page</span><input type="text" id="clUrl" class="mono" placeholder="https://10.0.0.9:8443" autocomplete="off"></label><button class="btn small" id="clOpen" data-t="set.cl_open">Save and open its page</button></div>
             <div><b data-t="set.cl_there">There, in “2. Connect Graylog”</b><ol><li data-t="set.cl_1">Enter who gets the mail, Save</li><li data-t="set.cl_2">Download content pack</li><li data-t="set.cl_3">Install it in Graylog, start its stream</li><li data-t="set.cl_4">Enter the address, Save and test</li></ol></div>
             <div><label><span data-t="set.cl_gelf">Address to enter there</span><input type="text" id="clGelf" class="mono" readonly></label><p id="clListen" data-t="set.cl_listen" hidden>It is not on the server of Graylog: when you install pack 3, set “Listen address” to 0.0.0.0.</p><button class="btn small" id="clCopy" data-t="set.copy">Copy</button></div>
           </div>
         </div>
       </div>
     </details>
-    <details id="apps">
-      <summary data-t="set.apps">Applications: SQL Server, IIS, PostgreSQL (optional)</summary>
+
+  <details class="card opt" id="apps">
+    <summary><span><b data-t="set.apps">Applications</b><small data-t="set.apps_x">Failed logins of SQL Server, PostgreSQL and IIS, through Graylog Sidecar</small></span><span class="st" id="appsState"></span></summary>
       <div class="up">
-        <div class="ar in u1"><b>↑</b><span data-t="set.install_here">install here</span></div>
+        <div class="ar in u1"><b>↑</b><span data-t="set.on_logs">on the Graylog with logs</span></div>
         <div class="ar u2"><b>↑</b><i></i><span><span data-t="set.l_apps">failed logins, all the time</span><br>TCP 5044</span><i></i></div>
         <div class="nd pk u3">
           <h4 data-t="set.p4">Pack 4: applications</h4><p data-t="set.p4_text">Goes on the Graylog with logs. Configurations for Graylog Sidecar, which must already run on the servers</p>
@@ -112,10 +146,11 @@
         </div>
       </div>
     </details>
-    <details id="zabbix">
-      <summary data-t="set.zbx">Zabbix: problems on the graph (optional)</summary>
+
+  <details class="card opt" id="zabbix">
+    <summary><span><b data-t="set.zbx">Zabbix</b><small data-t="set.zbx_x">Its problems on the graph and on the host page</small></span><span class="st" id="zabbixState"></span></summary>
       <div class="up">
-        <div class="ar in u1"><b>↑</b><span>GELF HTTP</span></div>
+        <div class="ar in u1"><b>↑</b><span><span data-t="set.on_logs">on the Graylog with logs</span><br>GELF HTTP</span></div>
         <div class="nd u5">
           <h4 data-t="set.zbx_h">Media type for Zabbix</h4><p data-t="set.zbx_text">Zabbix sends its problems to the Graylog with logs, which passes them on. aunox shows them on the host page and as a small triangle on the graph. No mail: Zabbix sends its own. Needs pack 2.</p>
           <div class="c3" style="grid-template-columns:minmax(0,1fr) minmax(0,2fr)">
@@ -125,24 +160,18 @@
         </div>
       </div>
     </details>
-    <p id="where" class="muted" aria-live="polite" style="margin:14px 0;font-size:13px;line-height:1.5"></p>
-    <div class="row"><button class="btn small primary" id="saveLinks" data-t="set.save">Save</button><span id="g2Msg" style="font-size:13px" aria-live="polite"></span>
-      <span class="muted" style="font-size:12px;margin-left:auto"><span data-t="set.logs_only_text">One more Graylog with logs?</span> <a id="dlEvents" download data-t="set.logs_only">Logs only</a></span></div>
-  </section>
 
-  <section class="card">
-    <h3 data-t="set.feeds">Feeds</h3>
-    <div class="grid2" id="feeds"></div>
-  </section>
-
-  <section class="card">
-    <h3 data-t="set.detector">Log anomaly detector</h3>
+  <details class="card opt" id="detector">
+    <summary><span><b data-t="set.detector">Log anomaly detector</b><small data-t="set.detector_x">Unusual messages in all logs</small></span><span class="st" id="detectorState"></span></summary>
     <p class="muted" style="margin:0 0 12px;font-size:13px;line-height:1.5" data-t="set.detector_text">The detector (aunox-anomaly) looks for unusual messages in the logs. aunox passes the logs on to it and shows its findings on the graph and on the host pages.</p>
     <label class="row" style="gap:8px;font-size:14px;margin:0 0 10px"><input type="checkbox" id="detOn"> <span data-t="set.det_on">Use the detector's findings</span></label>
     <p id="detState" style="margin:0 0 12px;font-size:13px"></p>
     <a href="/objects#logs" data-t="set.to_logs" style="font-size:13px">Which host each log source is →</a>
-  </section>
+  
+  </details>
+  </div>
 
+  <div data-tab="alarms" hidden>
   <section class="card outs">
     <h3 data-t="set.outputs">Send alarms</h3>
     <p class="muted" style="margin:0 0 12px;font-size:13px;line-height:1.5" data-t="set.outputs_text">Off until you switch it on. An alarm is sent when it opens and again when its level rises.</p>
@@ -168,20 +197,18 @@
       <button class="btn small" data-test="webhook" data-t="set.out_test">Send a test</button>
       <span class="muted" id="owState"></span>
     </div>
-    <div class="row"><button class="btn small primary" id="saveOut" data-t="set.save">Save</button><span id="outMsg" style="font-size:13px"></span></div>
   </section>
 
-    <section class="card">
-      <h3 data-t="set.senders">Allowed Graylog senders</h3>
-      <p class="muted" style="margin:0 0 12px;font-size:13px;line-height:1.5" data-t="set.senders_text">When this list is empty, aunox accepts GELF from any address. List your Graylog servers to ignore everything else.</p>
-      <div id="senders"></div>
-      <div class="row">
-        <button class="btn small" id="useSeen" data-t="set.use_seen">Use senders seen now</button>
-        <button class="btn small" id="clearSenders" data-t="set.accept_all">Accept from anyone</button>
-        <span class="ok" id="sendersMsg"></span>
-      </div>
-    </section>
+  <section class="card">
+    <h3 data-t="set.mail">Mail</h3>
+    <p class="muted" style="margin:0 0 12px;font-size:13px;line-height:1.5" data-t="set.mail_text">Graylog sends it, with its own mail server. The addresses are part of pack 2: after a change download it again and install it in place of the old one.</p>
+    <label style="display:block;font-size:13px;max-width:520px"><span data-t="set.mail_to">Mail to, several with commas</span><input type="text" id="ogMailTo" class="mono" placeholder="name@example.com" autocomplete="off" style="width:100%;margin-top:4px"></label>
+  </section>
 
+    <div class="row" style="margin-bottom:16px"><button class="btn small primary" id="saveOut" data-t="set.save">Save</button><span id="outMsg" style="font-size:13px"></span></div>
+  </div>
+
+  <div data-tab="system" hidden>
   <section class="card">
     <h3 data-t="set.up">Updates</h3>
     <p id="upState" style="margin:0 0 10px;font-size:13px;line-height:1.5" aria-live="polite"></p>
@@ -206,6 +233,8 @@
     <h3 data-t="set.storage">Storage</h3>
     <div id="storage" class="muted" style="font-size:13px;line-height:1.7"></div>
   </section>
+  </div>
+
 </div>
 <script src="/static/common.js"></script>
 <script src="/static/settings.js"></script>

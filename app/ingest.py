@@ -74,15 +74,19 @@ def handle_event(eng, msg: dict, now: int) -> None:
         return
     problem = problem_from_message(msg)
     if problem:
+        eng.hear("zabbix", now)
         eng.findings.add_problem(problem, now)
         return
     if is_m365(msg):
+        eng.hear("m365", now)
         x = sign_in(msg, now)
         if x:
             eng.m365.add(x, now)
         return
     ev = event_from_message(msg)
     if ev:
+        if ev.extra.get("system") in ("mssql", "iis", "postgresql"):
+            eng.hear(ev.extra["system"], now)
         eng.add_event(ev, now)
 
 

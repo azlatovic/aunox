@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.0 - 2027-01-02
+- Settings in four tabs: Connections (packs 1 and 2, feeds, senders), Optional (Microsoft 365, applications, Zabbix, log anomaly detector), Alarms (Graylog, mail, webhook) and System (updates, password, storage). Every optional part says whether it is used and when it was last heard. A dot on a tab shows that something there needs a look: a source that fell silent, an alarm that cannot be sent, a new version. Nothing was removed and no setting changes.
+- After this update: nothing to change in Graylog. Optional parts show "not used" until their next message.
+
 ## 0.18.1 - 2027-01-02
 - After an update the browser could go on with the old scripts until Ctrl+F5: parts of a page were there but did nothing, such as the check box under Updates. Now every page brings the scripts of its own version.
 - After this update: nothing to change in Graylog.
