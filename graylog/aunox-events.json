@@ -3,7 +3,7 @@
   "id": "41157550-acd2-5f89-97a5-7b4f8b10f7a5",
   "rev": 4,
   "name": "Aurum NOX events",
-  "summary": "Logs to Aurum NOX: logins, DHCP, anomaly detector (v0.18.0)",
+  "summary": "Logs to Aurum NOX: logins, DHCP, anomaly detector (v0.18.1)",
   "description": "Pipeline rules set graph_* fields on SSH, Proxmox, MikroTik, web logins and MikroTik DHCP leases, route every log except NetFlow to stream \"aunox events\" and send it over GELF UDP to Aurum NOX, which passes the logs on to the anomaly detector if there is one. Install on every Graylog that holds such logs. Messages stay in the Default Stream.",
   "vendor": "Aurum NOX (aunox)",
   "url": "https://github.com/azlatovic/aunox",

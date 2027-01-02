@@ -241,3 +241,23 @@ def test_update_from_the_page(tmp_path, monkeypatch):
     assert "GitHub" in c.get("/api/update").json()["error"]
     other = type(c)(c.app, client=("127.0.0.1", 50002))
     assert other.post("/api/update", json={}).status_code == 401
+
+
+def test_an_update_brings_its_own_scripts(tmp_path):
+    from app import __version__
+    st, c = make(tmp_path)
+    html = c.get("/setup").text
+    assert f'src="/static/setup.js?v={__version__}"' in html and '.js"' not in html and '.css"' not in html
+    for path in (f"/static/setup.js?v={__version__}", "/i18n/en.json"):
+        r = c.get(path)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache" and r.headers.get("etag")
+
+
+def test_scripts_have_no_syntax_errors():
+    import shutil
+    import subprocess
+    from app.api import UI
+    node = shutil.which("node")
+    for f in (UI / "static").glob("*.js") if node else ():
+        r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr

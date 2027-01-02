@@ -49,11 +49,15 @@ def create_app(state) -> FastAPI:
         resp = await call_next(request)
         resp.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
         resp.headers["X-Content-Type-Options"] = "nosniff"
+        if path.startswith(("/static/", "/i18n/")):
+            resp.headers["Cache-Control"] = "no-cache"          # kept, but asked for each time whether it has changed
         resp.headers["Referrer-Policy"] = "same-origin"
         return resp
 
-    def page(name: str) -> FileResponse:
-        return FileResponse(UI / name, headers={"Cache-Control": "no-cache"})
+    def page(name: str) -> Response:
+        """Scripts and styles carry the version in their address: after an update no browser goes on with the old ones."""
+        html = re.sub(r'((?:src|href)="/static/[^"?]+)"', rf'\1?v={__version__}"', (UI / name).read_text(encoding="utf-8"))
+        return Response(html, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
 
     # ---- pages ----------------------------------------------------------
     @app.get("/")

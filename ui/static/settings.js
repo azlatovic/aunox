@@ -175,12 +175,13 @@ async function health() {
   await load(); await health();
   setInterval(() => { if (!document.hidden) health(); }, 5000);
   $('packHost').oninput = $('nfHost').oninput = $('clUrl').oninput = packLinks;
-  renderUpdate().catch(() => {});
+  const upFailed = (e) => { $('upState').className = 'err'; $('upState').textContent = e.message; };
+  renderUpdate().catch(upFailed);
   $('dlZbx').onclick = async () => {         // an error as text, not as a page
     const r = await fetch('/api/zabbix-media-type');
     if (r.ok) { location.href = '/api/zabbix-media-type'; $('zbxMsg').textContent = ''; } else $('zbxMsg').textContent = (await r.json()).detail;
   };
-  $('upCheck').onchange = async () => { try { await NOX.post('/api/settings/updates', { check: $('upCheck').checked }); } catch (e) { /* shown as it is */ } renderUpdate(); };
+  $('upCheck').onchange = async () => { try { await NOX.post('/api/settings/updates', { check: $('upCheck').checked }); await renderUpdate(); } catch (e) { upFailed(e); } };
   $('upNo').onclick = () => sure(false);
   $('upGo').onclick = async () => {
     if (!$('upGo').dataset.sure) { sure(true); return; }

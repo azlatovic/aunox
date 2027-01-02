@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.1 - 2027-01-02
+- After an update the browser could go on with the old scripts until Ctrl+F5: parts of a page were there but did nothing, such as the check box under Updates. Now every page brings the scripts of its own version.
+- After this update: nothing to change in Graylog.
+
 ## 0.18.0 - 2027-01-02
 - Regular contacts to the Internet: a machine that calls the same address at even intervals for hours, with little data, which no other machine of yours uses. Malware that waits for orders does that, and so do cloud devices, so aunox learns the ones it finds during the first 7 days. After that a new one is marked as unusual, without alarm and mail. All of them are on the host page under Learned traffic, with Normal and Not normal.
 - Problems from Zabbix on the host page and as a small triangle on the graph. Zabbix sends them to Graylog with a media type you download in Settings → Zabbix. Optional, and no mail: Zabbix sends its own.
